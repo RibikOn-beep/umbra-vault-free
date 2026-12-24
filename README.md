@@ -42,6 +42,14 @@ Umbra can be installed in the folder you choose, without administrator rights. Y
 
 The source code is organized in dedicated modules: `crates/umbra-crypto` (vault format and encryption), `crates/umbra-win` (Windows protections and TPM integration), `crates/umbra-sandbox` (import processing) and `crates/umbra-app` (the application interface).
 
+## Challenge: what is in the vault?
+
+[`provocare.dat`](../../releases/download/v1.0.0/provocare.dat) is a real Umbra vault with a single account. Tell me the password of that account and how you found it, in the [Issues](../../issues) section.
+
+The first to succeed will be listed here, by full name (or nickname), as **the person who ruined my Christmas**.
+
+The challenge is only about this file.
+
 ## Building from source
 
 To build Umbra you need Windows 10 or 11 (64-bit), [Rust](https://rustup.rs) and [llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases) (the `ucrt-x86_64` archive), with its `bin` folder added to the `PATH` variable.

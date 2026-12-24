@@ -42,6 +42,14 @@ Umbra poate fi instalată în folderul ales de tine, fără să fie nevoie de dr
 
 Codul sursă este organizat în module dedicate: `crates/umbra-crypto` (formatul seifului și criptarea), `crates/umbra-win` (protecțiile Windows și integrarea cu cipul TPM), `crates/umbra-sandbox` (procesarea importurilor) și `crates/umbra-app` (interfața aplicației).
 
+## Provocare: ce scrie în seif?
+
+[`provocare.dat`](../../releases/download/v1.0.0/provocare.dat) este un seif Umbra adevărat, cu un singur cont. Spune-mi ce parolă are contul și cum ai aflat-o, în secțiunea [Issues](../../issues).
+
+Primul care reușește va fi trecut aici, cu nume și prenume (sau cu porecla), drept **omul care mi-a stricat Crăciunul**.
+
+Provocarea este doar despre acest fișier.
+
 ## Compilare din sursă
 
 Pentru compilare ai nevoie de Windows 10 sau 11 (64 de biți), [Rust](https://rustup.rs) și [llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases) (arhiva `ucrt-x86_64`), cu folderul `bin` adăugat în variabila `PATH`.
