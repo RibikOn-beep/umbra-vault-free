@@ -1,0 +1,1526 @@
+= Pregătirea pentru actualizare e activă. Fă acum actualizarea de BIOS sau Secure Boot și repornește; la prima deblocare după actualizare, Umbra leagă seiful de noua stare. Pregătirea se încheie singură după folosire, după o repornire fără schimbări sau după 7 zile.
+> Update preparation is active. Do the BIOS or Secure Boot update now and restart; at the first unlock after the update, Umbra binds the vault to the new state. The preparation ends by itself after use, after a restart without changes or after 7 days.
+=* Cont
+> Account
+=* Utilizator
+> User
+=* Parolă
+> Password
+=* Note
+> Notes
+=* Notă secretă
+> Secret note
+=* Notă
+> Note
+=* Card bancar
+> Bank card
+=* Titular
+> Holder
+=* Număr card
+> Card number
+=* Expiră
+> Expires
+=* 3 cifre de pe spate
+> 3 digits on the back
+=* Banca
+> Bank
+=* Cont bancar / IBAN
+> Bank account / IBAN
+=* Monedă
+> Currency
+=* Act de identitate
+> Identity document
+=* Act
+> ID
+=* Nume complet
+> Full name
+=* Tip act
+> Document type
+=* carte de identitate, pașaport, permis
+> identity card, passport, licence
+=* CNP
+> National ID number
+=* Serie și număr
+> Series and number
+=* Emis de
+> Issued by
+=* Data emiterii
+> Issue date
+=* ZZ.LL.AAAA
+> DD.MM.YYYY
+=* Valabil până la
+> Valid until
+=* Nume rețea
+> Network name
+=* Parola Wi-Fi
+> Wi-Fi password
+=* Securitate
+> Security
+=* Gazdă
+> Host
+=* 192.168.1.10 sau server.exemplu.ro
+> 192.168.1.10 or server.example.com
+=* 22 pentru SSH, 3389 pentru RDP
+> 22 for SSH, 3389 for RDP
+=* Cheie privată
+> Private key
+=* se lipește întreagă
+> pasted whole
+=* Fișier criptat
+> Encrypted file
+=* Fișier
+> File
+=* Fișierul
+> The file
+=* Parola fișierului
+> File password
+=* Cod fișier
+> File code
+= Elementul „{}” nu a putut fi citit: {e}
+> The item “{}” could not be read: {e}
+= Fără dosar
+> No folder
+= Tip
+> Kind
+= Fișierul KeePass nu a putut fi alcătuit: {e}
+> The KeePass file could not be put together: {e}
+= Adresă
+> Address
+=* Adresă web
+> Web address
+=* Dosar
+> Folder
+=* Modificat
+> Changed
+=* Creat
+> Created
+= Niciun cont găsit.
+> No account found.
+= Un cont găsit.
+> One account found.
+= {n} de conturi găsite.
+> {n} accounts found.
+= {n} conturi găsite.
+> {n} accounts found.
+= Clic: ordonează după coloana asta (încă un clic: invers)
+> Click: sort by this column (click again: reverse)
+= Niciun element în acest dosar.
+> No items in this folder.
+= Nimic găsit.
+> Nothing found.
+= Clic: copiază: {what}
+> Click: copy: {what}
+= Clic: copiază parola (putere: {})
+> Click: copy the password (strength: {})
+= Clic: deschide site-ul în browser
+> Click: open the site in the browser
+= Utilizatorul
+> User
+= Parola
+> Password
+= Parola nu a putut fi citită: {e}
+> The password could not be read: {e}
+= Pagina nu s-a putut deschide: {e}
+> The page could not be opened: {e}
+= Toate coloanele
+> All columns
+= Doar: {name}
+> Only: {name}
+= {} coloane
+> {} columns
+= {label} · restul
+> {label} · the rest
+= Caută în
+> Search in
+= Toate
+> All
+= Caută peste tot, și în note
+> Search everywhere, notes included
+= Arată
+> Show
+= Toate elementele
+> All items
+= Intru cu {s}
+> Sign in with {s}
+= Fără cele de mai sus
+> Without the ones above
+= Alege unde caută și ce arată lista
+> Choose where to search and what the list shows
+= Deschide dosarul
+> Open folder
+= Deschide
+> Open
+= Renunță
+> Cancel
+= Ai modificări nesalvate
+> You have unsaved changes
+= În: {}
+> In: {}
+= Salvează
+> Save
+= Păstrează modificările și închide caseta
+> Keeps the changes and closes the box
+= Nu salva
+> Don't save
+= Închide caseta; modificările se pierd
+> Closes the box; the changes are lost
+= Rămâi în casetă
+> Stay here
+= Ascunde
+> Hide
+= Generează
+> Generate
+= Seif activ
+> Active vault
+= Seif Umbra (activ): {vault_name}
+> Umbra vault (active): {vault_name}
+= Recente
+> Recent
+= Deschide un seif folosit recent
+> Open a recently used vault
+= {}  (deschis acum)
+> {}  (open now)
+= Celelalte seifuri apar aici după ce le deschizi.
+> Other vaults appear here after you open them.
+= Seif nou
+> New vault
+= Creare seif nou (blochează seiful deschis)
+> Create a new vault (locks the open vault)
+= Element nou
+> New item
+= Creare element nou
+> Create a new item
+= Import din KeePass, Bitwarden, Firefox, fișiere CSV…
+> Import from KeePass, Bitwarden, Firefox, CSV files…
+= Export KeePass (.kdbx) sau CSV
+> Export to KeePass (.kdbx) or CSV
+= Ieșire (blochează, golește clipboardul și închide)
+> Exit (locks, clears the clipboard and closes)
+= Blocare
+> Lock
+= Setări: ecranul securizat, capturile, blocarea automată, clipboardul
+> Settings: secure screen, screenshots, automatic locking, clipboard
+= Info: ce face fiecare unealtă și cum se folosește
+> Info: what each tool does and how to use it
+= Căutare
+> Search
+= Caută…
+> Search…
+= Golește căutarea
+> Clear the search
+= Fișierul KeePass e criptat cu o parolă nouă, aleasă de tine la pasul următor. Cine o află deschide fișierul cu KeePass.
+> The KeePass file is encrypted with a new password, which you choose in the next step. Anyone who learns it can open the file with KeePass.
+= Fișierul conține parolele în clar: oricine îl deschide le vede. Șterge-l când nu-ți mai trebuie.
+> The file contains the passwords in plain text: anyone who opens it can see them. Delete it when you no longer need it.
+= Include și secretele 2FA
+> Include the 2FA secrets too
+= La „Continuă” se deschide ecranul securizat: tastează din nou parola principală.
+> “Continue” opens the secure screen: type the master password again.
+= Ecranul securizat de parolă nu a putut fi folosit ({reason}). Parola se tastează aici, unde tastele pot fi înregistrate de un program spion.
+> The secure password screen could not be used ({reason}). The password is typed here, where a spy program could record the keys.
+= Parola principală, din nou:
+> The master password, again:
+= Parola nouă a fișierului KeePass:
+> New password for the KeePass file:
+= Parola nouă, încă o dată:
+> The new password, once more:
+= Continuă
+> Continue
+= Anulează
+> Cancel
+= Tastează din nou parola principală a seifului deschis.
+> Type the master password of the open vault again.
+= Ecranul securizat nu a putut fi folosit: tastează parola aici.
+> The secure screen could not be used: type the password here.
+= Parola fișierului KeePass
+> KeePass file password
+= Alege parola cu care se va deschide fișierul KeePass, apoi tasteaz-o încă o dată.
+> Choose the password that will open the KeePass file, then type it once more.
+= Parola nouă lipsește sau cele două nu sunt la fel.
+> The new password is missing or the two are not the same.
+= Fișierul nu a putut fi scris: {e}
+> The file could not be written: {e}
+= {}: {count} elemente în {where_to}.
+> {}: {count} items in {where_to}.
+= Adresa de mail
+> Email address
+=* Seiful și elementele
+> The vault and its items
+=* Adaugi un cont
+> Adding an account
+=* Completează titlul, utilizatorul și parola. „Generează” face o parolă nouă.
+> Fill in the title, the user and the password. “Generate” makes a new password.
+=* Alege dosarul și apasă „Salvează”.
+> Choose the folder and press “Save”.
+=* Folosești un cont
+> Using an account
+=* Apasă pe el în listă: se deschide caseta lui.
+> Click it in the list: its box opens.
+=* „Copiază” pune utilizatorul sau parola în clipboard, apoi le lipești cu Ctrl+V.
+> “Copy” puts the user or the password on the clipboard; then paste them with Ctrl+V.
+=* Mai repede, din taste: Ctrl+B copiază utilizatorul, Ctrl+C parola.
+> Faster, from the keyboard: Ctrl+B copies the user, Ctrl+C the password.
+=* „Seif nou” face un seif separat, cu parola lui. „Recente” trece de la un seif la altul.
+> “New vault” makes a separate vault with its own password. “Recent” switches between vaults.
+=* Dosarul ales în stânga are un creion: cu el îl redenumești.
+> The folder selected on the left has a pencil: use it to rename the folder.
+=* Import și export
+> Import and export
+=* Aduci parolele din Chrome, Edge sau Brave
+> Bringing passwords from Chrome, Edge or Brave
+=* În browser, deschide setările de parole și alege „Exportă parolele”. Se salvează un fișier CSV.
+> In the browser, open the password settings and choose “Export passwords”. A CSV file is saved.
+=* În Umbra, la Fișier, apasă „Import”, apoi „Alege CSV/XML”.
+> In Umbra, under File, press “Import”, then “Choose CSV/XML”.
+=* Apasă „Importă CSV”.
+> Press “Import CSV”.
+=* Le aduci din Firefox
+> Bringing them from Firefox
+=* La Fișier, apasă „Import”, apoi „Importă din Firefox”. Umbra citește direct profilul Firefox, fără fișier CSV.
+> Under File, press “Import”, then “Import from Firefox”. Umbra reads the Firefox profile directly, without a CSV file.
+=* Le aduci din KeePass
+> Bringing them from KeePass
+=* La Fișier, apasă „Import”, apoi „Alege .kdbx”.
+> Under File, press “Import”, then “Choose .kdbx”.
+=* Scrie parola fișierului KeePass și, dacă are, alege fișierul-cheie. Apoi apasă „Importă KDBX”.
+> Type the password of the KeePass file and, if it has one, choose the key file. Then press “Import KDBX”.
+=* Le scoți din Umbra
+> Taking them out of Umbra
+=* Dacă ai coduri 2FA, bifează când pleacă și ele. Apoi scrie din nou parola principală.
+> If you have 2FA codes, tick the box if they should go too. Then type the master password again.
+=* Generator
+> Generator
+=* Face parole, fraze din cuvinte și nume de utilizator la întâmplare, câte una nouă pentru fiecare site.
+> Makes random passwords, word phrases and user names, a new one for each site.
+=* Faci o parolă
+> Making a password
+=* Alege felul: „Parolă”, „Frază din cuvinte” sau „Nume de utilizator”.
+> Choose the kind: “Password”, “Word phrase” or “User name”.
+=* Alege lungimea și ce conține. Sub parolă vezi cât i-ar lua unui calculator rapid s-o ghicească.
+> Choose the length and what it contains. Under the password you see how long a fast computer would need to guess it.
+=* „Generează din nou” face alta, până îți place.
+> “Generate again” makes another one, until you like it.
+=* „Copiază” o pune în clipboard. „Folosește într-un element nou” deschide direct un cont nou cu ea.
+> “Copy” puts it on the clipboard. “Use in a new item” opens a new account with it.
+=* O frază din cuvinte se ține minte și se tastează mai ușor. E potrivită pentru parola principală.
+> A word phrase is easier to remember and to type. It suits the master password.
+=* Pentru un site care refuză unele semne, scoate semnele din parolă și mărește-i lungimea.
+> For a site that refuses some symbols, take the symbols out of the password and make it longer.
+=* Parola principală
+> Master password
+=* E parola cu care deschizi seiful. De aici o schimbi.
+> It is the password that opens the vault. You change it here.
+=* O schimbi
+> Changing it
+=* Apasă „Schimbă parola”.
+> Press “Change password”.
+=* Scrie parola de acum, apoi pe cea nouă, de două ori.
+> Type the current password, then the new one, twice.
+=* Blochează seiful și deschide-l cu parola nouă, ca să fii sigur că o știi.
+> Lock the vault and open it with the new password, to be sure you know it.
+=* Umbra nu îți poate spune parola principală. Dacă o uiți, seiful se deschide cu două coduri de recuperare.
+> Umbra cannot tell you the master password. If you forget it, the vault opens with two recovery codes.
+=* Codurile de recuperare rămân aceleași după schimbare.
+> The recovery codes stay the same after the change.
+=* Copiile de rezervă făcute înainte se deschid cu parola veche.
+> Backups made earlier open with the old password.
+=* Cip și recuperare
+> Chip and recovery
+=* Seiful poate fi legat de cipul de securitate al calculatorului (TPM): copiat pe alt calculator, nu se deschide cu parola. Codurile de recuperare sunt calea ta de rezervă, pe orice calculator.
+> The vault can be bound to the computer's security chip (TPM): copied to another computer, it does not open with the password. The recovery codes are your way back in, on any computer.
+=* Deschizi seiful cu codurile
+> Opening the vault with the codes
+=* În fereastra de deblocare, apasă „Recuperare cu codurile”.
+> In the unlock window, press “Recovery with the codes”.
+=* Lipește două dintre cele trei coduri, în orice ordine.
+> Paste two of the three codes, in any order.
+=* Apasă „Deschide cu codurile” și alege parola principală. Umbra îți dă un set nou de coduri: notează-le.
+> Press “Open with the codes” and choose the master password. Umbra gives you a new set of codes: write them down.
+=* Faci coduri noi
+> Making new codes
+=* Apasă „Fă un set nou de coduri”. Cele vechi nu mai funcționează după aceea.
+> Press “Make a new set of codes”. The old ones no longer work after that.
+=* Notează fiecare cod și ține-le în locuri diferite, nu în calculator.
+> Write down each code and keep them in different places, not on the computer.
+=* Înainte de o actualizare de BIOS sau Secure Boot
+> Before a BIOS or Secure Boot update
+=* Apasă „Pregătește actualizarea…” și confirmă cu parola principală.
+> Press “Prepare the update…” and confirm with the master password.
+=* Fă actualizarea, apoi deschide seiful cu parola, ca de obicei.
+> Do the update, then open the vault with the password, as usual.
+=* Un singur cod nu deschide nimic. Oricare două deschid seiful, deci nu le ține pe toate la un loc.
+> One code alone opens nothing. Any two open the vault, so do not keep them all together.
+=* Codurile sunt necesare când se schimbă calculatorul sau placa de bază.
+> The codes are needed when the computer or its motherboard is replaced.
+=* Copii de rezervă
+> Backups
+=* Umbra face singură copii ale seifului: una când îl deschizi după mai mult de o zi și una la închidere, dacă ai schimbat ceva. Cu ele te întorci la o stare mai veche.
+> Umbra makes copies of the vault by itself: one when you open it after more than a day and one when it closes, if you changed something. With them you can return to an earlier state.
+=* Te întorci la o copie
+> Returning to a backup
+=* Alege copia după dată și apasă „Restaurează…”, apoi confirmă.
+> Choose the backup by date and press “Restore…”, then confirm.
+=* Seiful se blochează. Îl deschizi cu parola pe care o avea în ziua copiei.
+> The vault locks. Open it with the password it had on the day of the backup.
+=* Starea de dinaintea restaurării e păstrată și ea ca o copie, deci te poți întoarce.
+> The state before the restore is also kept as a backup, so you can go back.
+=* O copie dusă pe alt calculator se deschide cu codurile de recuperare.
+> A backup taken to another computer opens with the recovery codes.
+=* Protecții
+> Protections
+=* Arată ce protecții ale programului sunt active acum. Același număr apare mereu jos, în stânga ferestrei.
+> Shows which of the program's protections are active now. The same number is always at the bottom left of the window.
+=* Citești lista
+> Reading the list
+=* Vezi care e pornită și care nu. Sub fiecare scrie ce face.
+> See which are on and which are not. Under each one it says what it does.
+=* Dacă la una apare „Pornește din Setări”, apasă și pornește-o de acolo.
+> If one shows “Turn on in Settings”, press it and turn it on there.
+=* Numărul de jos e galben când una dintre protecții nu e activă.
+> The number at the bottom is yellow when one of the protections is not active.
+=* Setări
+> Settings
+=* Muți datele
+> Moving the data
+=* La „Datele tale” vezi unde sunt seiful și folderul „Date”.
+> Under “Your data” you see where the vault and the “Date” folder are.
+=* „Alege alt loc pentru Date” le mută acolo unde vrei.
+> “Choose another place for Date” moves them where you want.
+=* Renunți la Umbra pe calculatorul acesta
+> Removing Umbra from this computer
+=* O parolă copiată se șterge singură din clipboard. Timpul îl alegi la „Golirea clipboardului”.
+> A copied password is removed from the clipboard by itself. You choose the time under “Clearing the clipboard”.
+=* „Blocarea automată” închide seiful după timpul ales, dacă nu faci nimic.
+> “Automatic locking” closes the vault after the chosen time if you do nothing.
+= Bine de știut
+> Good to know
+= Cum funcționează
+> How it works
+= Mergi acolo
+> Go there
+= Închide
+> Close
+= Parole
+> Passwords
+= Bază KeePass
+> KeePass database
+= Fișier CSV
+> CSV file
+= Închide caseta
+> Close the box
+= Seiful a fost blocat; cheile au fost șterse din memorie.
+> The vault was locked; the keys were wiped from memory.
+= {label} copiat. Se golește din clipboard în {} s; până atunci, orice program deschis îl poate citi. Nu apare în istoricul Win+V.
+> {label} copied. It is cleared from the clipboard in {} s; until then, any open program can read it. It does not appear in the Win+V history.
+= Nu s-a copiat nimic: {e}
+> Nothing was copied: {e}
+= Clipboardul a fost golit.
+> The clipboard was cleared.
+= Ai copiat altceva între timp, deci clipboardul nu a mai conținut parola; l-am lăsat neatins.
+> You copied something else in the meantime, so the clipboard no longer held the password; I left it alone.
+= Nu am putut goli clipboardul: alt program îl ține ocupat. Copiază altceva ca să înlocuiești ce ai copiat din Umbra.
+> I could not clear the clipboard: another program keeps it busy. Copy something else to replace what you copied from Umbra.
+= Eroare decriptare element: {e}
+> Error decrypting the item: {e}
+= Ecranul de parolă s-a închis după 2 minute fără activitate.
+> The password screen closed after 2 minutes without activity.
+= sesiunea Windows a fost blocată
+> the Windows session was locked
+= s-a schimbat utilizatorul
+> the user was switched
+= sesiunea Windows se închide
+> the Windows session is ending
+= calculatorul a intrat în repaus
+> the computer went to sleep
+= Seif blocat automat ({why}). Cheia a fost ștearsă din memorie.
+> Vault locked automatically ({why}). The key was wiped from memory.
+= Seiful s-a blocat după inactivitate.
+> The vault locked after inactivity.
+= Stick-ul pe care e seiful a fost scos: seiful s-a blocat.
+> The stick that holds the vault was removed: the vault locked.
+= Caseta de deblocare
+> Unlock box
+= Deblocarea seifului
+> Unlock the vault
+= Recuperare cu codurile
+> Recovery with the codes
+= Fișierul seifului
+> Vault file
+= Alege…
+> Choose…
+= Fișier-cheie (opțional)
+> Key file (optional)
+= Derivare avansată a parolei principale
+> Advanced derivation of the master password
+= Parola se tastează pe ecranul securizat (recomandat)
+> The password is typed on the secure screen (recommended)
+= Ecranul se deschide pe un desktop Windows separat: programele spion care înregistrează tastele sau ecranul pe desktopul obișnuit nu văd parola.
+> The screen opens on a separate Windows desktop: spy programs that record the keys or the screen on the ordinary desktop do not see the password.
+= 🔓 Deblochează seiful
+> 🔓 Unlock the vault
+= Seif: {}
+> Vault: {}
+= Deblochează seiful
+> Unlock the vault
+= Parolă principală:
+> Master password:
+= Dimensiunea bazei de date:
+> Database size:
+= Adaug și o parolă alternativă (deschide un seif-momeală)
+> Also add an alternative password (opens a decoy vault)
+= Confirmă parola principală:
+> Confirm the master password:
+= Parolă alternativă (opțional):
+> Alternative password (optional):
+= Leagă seiful de cipul TPM 2.0 al acestui calculator
+> Bind the vault to this computer's TPM 2.0 chip
+= TPM 2.0 indisponibil pe acest PC.
+> TPM 2.0 is unavailable on this PC.
+= După creare primești trei coduri de recuperare, afișate o singură dată. Oricare două deschid seiful dacă uiți parola sau dacă cipul TPM nu mai e disponibil.
+> After creation you receive three recovery codes, shown only once. Any two open the vault if you forget the password or if the TPM chip is no longer available.
+= Creează seiful și deschide-l
+> Create the vault and open it
+= Deschide cu codurile de recuperare
+> Open with the recovery codes
+= « Înapoi la deblocare
+> « Back to unlocking
+= Seiful a fost deblocat.
+> The vault was unlocked.
+= Ultima salvare a fost întreruptă. Umbra a refăcut seiful din fișierul rămas lângă el.
+> The last save was interrupted. Umbra rebuilt the vault from the file left next to it.
+= Setul de coduri de recuperare afișat ultima dată nu a fost confirmat până la capăt, deci nu poate fi considerat notat. Umbra l-a înlocuit cu un set nou; setul neconfirmat nu mai funcționează.
+> The last set of recovery codes shown was not confirmed to the end, so it cannot be considered written down. Umbra replaced it with a new set; the unconfirmed set no longer works.
+= Seif nou: {}\nAlege parola principală. O vei tasta la fiecare deschidere.
+> New vault: {}\nChoose the master password. You will type it each time you open the vault.
+= Parola principală a seifului nou
+> Master password of the new vault
+= Parola alternativă
+> Alternative password
+= Parola alternativă deschide un seif-momeală, separat de cel adevărat. Trebuie să fie diferită de parola principală.
+> The alternative password opens a decoy vault, separate from the real one. It must be different from the master password.
+= Parola alternativă trebuie să fie diferită de parola principală.
+> The alternative password must be different from the master password.
+= Master Password nu poate fi goala.
+> The master password cannot be empty.
+= Parolele nu coincid.
+> The passwords do not match.
+= Parola Decoy trebuie sa fie diferita de parola reala.
+> The decoy password must be different from the real one.
+= Seiful a fost creat si este gata de utilizare.
+> The vault was created and is ready to use.
+= Seiful a fost creat. Notează acum cele trei coduri de recuperare: oricare două deschid seiful dacă uiți parola, dacă cipul TPM e șters sau dacă schimbi calculatorul.
+> The vault was created. Write down the three recovery codes now: any two open the vault if you forget the password, if the TPM chip is cleared or if you change computers.
+= Seiful a fost creat, dar nu s-a putut deschide: {e}
+> The vault was created but could not be opened: {e}
+= Eroare creare seif: {e}
+> Error creating the vault: {e}
+= Codurile au deschis seiful.
+> The codes opened the vault.
+= Alege parola principală (poate fi aceeași sau una nouă). Umbra sigilează un secret nou în cipul acestui calculator și îți arată un set nou de coduri: cele două tastate acum se consideră expuse.
+> Choose the master password (the same one or a new one). Umbra seals a new secret in this computer's chip and shows you a new set of codes: the two you just typed count as exposed.
+= Confirmă parola:
+> Confirm the password:
+= Alege parola și salvează
+> Choose the password and save
+= Salvează noua autentificare
+> Save the new sign-in
+= Parola principală după recuperare
+> Master password after recovery
+= Poate fi aceeași parolă sau una nouă.
+> It can be the same password or a new one.
+= Lipește (Ctrl+V) oricare două dintre cele trei coduri de recuperare, câte unul în fiecare câmp, în orice ordine:
+> Paste (Ctrl+V) any two of the three recovery codes, one in each field, in any order:
+= Primul cod (întreg)
+> First code (whole)
+= Al doilea cod (întreg, altul decât primul)
+> Second code (whole, different from the first)
+= Coduri vechi (seif v1): este necesară și parola principală.
+> Old codes (v1 vault): the master password is needed too.
+= Resigilează secretul pe cipul TPM 2.0 al acestui calculator
+> Seal the secret again on this computer's TPM 2.0 chip
+= Deschide cu codurile
+> Open with the codes
+= Parola principală (seif v1)
+> Master password (v1 vault)
+= Codurile vechi deschid seiful doar împreună cu parola principală.
+> The old codes open the vault only together with the master password.
+= Parola principală nu poate fi goală.
+> The master password cannot be empty.
+= Recuperare încheiată: parola și legarea de cip sunt noi.
+> Recovery complete: the password and the chip binding are new.
+= Recuperarea s-a încheiat. Cele două coduri tastate se consideră expuse, deci tot setul vechi a fost înlocuit și nu mai funcționează. Notează setul nou.
+> Recovery is complete. The two codes you typed count as exposed, so the whole old set was replaced and no longer works. Write down the new set.
+= Recuperare verificată și companionul TPM a fost refăcut.
+> Recovery verified and the TPM companion was rebuilt.
+= Recuperare verificată.
+> Recovery verified.
+= Codurile au fost reconstruite, dar baza de date nu s-a deschis: {e}. Verifică parola principală și fișierul-cheie folosit la creare.
+> The codes were rebuilt, but the database did not open: {e}. Check the master password and the key file used when it was created.
+= Eroare Shamir: {e}
+> Shamir error: {e}
+= 🛡 Protecții {on}/{total}
+> 🛡 Protections {on}/{total}
+= ⚠ Protecții {on}/{total}
+> ⚠ Protections {on}/{total}
+= Deschide starea protecțiilor
+> Open the state of the protections
+= ⏱ Blocare automată în {rem_idle} s
+> ⏱ Locks automatically in {rem_idle} s
+= ⚠ Pregătire pentru actualizare activă
+> ⚠ Update preparation is active
+= 📋 Se golește clipboardul în {rem_cb} s
+> 📋 Clipboard clears in {rem_cb} s
+= Închide mesajul
+> Close the message
+= Ștergi dosarul „{folder}”? E gol.
+> Delete the folder “{folder}”? It is empty.
+= Șterge definitiv
+> Delete permanently
+= Dosarul „{folder}” a fost șters.
+> The folder “{folder}” was deleted.
+= Dosarul „{folder}” a fost șters, cu {n} elemente.
+> The folder “{folder}” was deleted, with {n} items.
+= Dosarul nu a putut fi șters: {e}
+> The folder could not be deleted: {e}
+= Dosar nou:
+> New folder:
+= ex. Bănci, Serviciu, Personal
+> e.g. Banks, Work, Personal
+= Creează
+> Create
+= Dosarul a fost creat.
+> The folder was created.
+= Coduri de recuperare
+> Recovery codes
+= Oricare două coduri deschid seiful fără parolă, pe orice calculator. Păstrează-le departe de seif, de exemplu pe un stick USB sau pe hârtie. După acest pas, codurile nu se mai pot afișa.
+> Any two codes open the vault without a password, on any computer. Keep them away from the vault, for example on a USB stick or on paper. After this step the codes can no longer be shown.
+= Codul {} din {total}
+> Code {} of {total}
+= 1. Apasă „Copiază codul” și lipește-l (Ctrl+V) unde îl păstrezi, de exemplu într-un fișier Notepad pe un stick.
+> 1. Press “Copy the code” and paste it (Ctrl+V) where you keep it, for example in a Notepad file on a stick.
+= 2. Apasă „Am salvat codul”: îl vei lipi înapoi aici, ca dovadă.
+> 2. Press “I saved the code”: you will paste it back here as proof.
+= 📋  Copiază codul
+> 📋  Copy the code
+= Am salvat codul
+> I saved the code
+= Lipește aici codul din locul unde l-ai păstrat (Ctrl+V):
+> Paste the code here from the place where you kept it (Ctrl+V):
+= Lipește codul aici
+> Paste the code here
+= Verifică și termină
+> Check and finish
+= Verifică
+> Check
+= Codul lipit nu este cel afișat. Verifică ce ai salvat; poți afișa din nou codul.
+> The pasted code is not the one shown. Check what you saved; you can show the code again.
+= « Arată din nou codul
+> « Show the code again
+= Codul de recuperare
+> The recovery code
+= Codurile de recuperare au fost confirmate.
+> The recovery codes were confirmed.
+= Confirmarea codurilor nu a putut fi scrisă ({e}); la următoarea deblocare se va afișa un set nou.
+> The confirmation of the codes could not be written ({e}); at the next unlock a new set will be shown.
+= Seiful a fost migrat la formatul nou. Copia v1 a rămas la {} până o ștergi din fila Securitate.
+> The vault was migrated to the new format. The v1 copy stays at {} until you delete it from the Security tab.
+= Seiful a fost migrat la formatul nou (v2). Vechile coduri de recuperare nu mai sunt valabile pentru el; notează setul nou.
+> The vault was migrated to the new format (v2). The old recovery codes are no longer valid for it; write down the new set.
+= Migrarea a reușit, dar redeschiderea nu: {e}. Deblochează din nou; codurile de recuperare se vor afișa atunci.
+> The migration worked, but reopening did not: {e}. Unlock again; the recovery codes will be shown then.
+= Scrie un nume pentru dosar.
+> Type a name for the folder.
+= Există deja un dosar „{new}”.
+> There is already a folder “{new}”.
+= Dosarul „{old}” se numește acum „{new}”.
+> The folder “{old}” is now called “{new}”.
+= Dosarul nu a putut fi redenumit: {e}
+> The folder could not be renamed: {e}
+= Elementul nu are utilizator.
+> The item has no user.
+= Elementul nu are parolă.
+> The item has no password.
+= Dosare
+> Folders
+= Șterge dosarul „{name}” cu elementele din el
+> Delete the folder “{name}” with the items in it
+= Alege întâi un dosar din listă
+> Choose a folder from the list first
+= Dosar nou
+> New folder
+= Toate elementele ({total})
+> All items ({total})
+= Clic dreapta: redenumește dosarul
+> Right-click: rename the folder
+= Redenumește dosarul
+> Rename the folder
+= Dosar: {group}
+> Folder: {group}
+= {}  ·  Dosar: {group}
+> {}  ·  Folder: {group}
+= Copiază
+> Copy
+= Sau Ctrl+B
+> Or Ctrl+B
+= Sau Ctrl+C
+> Or Ctrl+C
+= Arată 5 s
+> Show for 5 s
+= Nu e o adresă web (http sau https), deci nu se deschide.
+> It is not a web address (http or https), so it does not open.
+= Adresa
+> Address
+= Deschide pagina în browserul implicit
+> Open the page in the default browser
+= Mută elementul în alt dosar
+> Move the item to another folder
+= Ștergi elementul „{}”? Locul lui din seif se suprascrie; nu se poate anula.{}
+> Delete the item “{}”? Its place in the vault is overwritten; this cannot be undone.{}
+= Da, șterge definitiv
+> Yes, delete permanently
+= Editează
+> Edit
+= Șterge elementul
+> Delete the item
+= Elementul „{title}” a fost șters.
+> The item “{title}” was deleted.
+= Elementul nu a putut fi șters: {e}
+> The item could not be deleted: {e}
+= Elementul a fost mutat în dosarul „{folder}”.
+> The item was moved to the folder “{folder}”.
+= Elementul nu a putut fi mutat: {e}
+> The item could not be moved: {e}
+= Editează: {}
+> Edit: {}
+= Titlu
+> Title
+= Un nume de utilizator nou, întâmplător
+> A new, random user name
+= Deschide site-ul în browser, ca să schimbi parola și acolo
+> Opens the site in the browser, so you can change the password there too
+= ✔ Salvează
+> ✔ Save
+= Introdu un nume pentru element.
+> Enter a name for the item.
+= Parola nu poate fi goală.
+> The password cannot be empty.
+= Element salvat.
+> Item saved.
+= Import în curs… Durează de obicei câteva secunde.
+> Importing… It usually takes a few seconds.
+= Alege .kdbx
+> Choose .kdbx
+= Fișier-cheie KeePass (opțional):
+> KeePass key file (optional):
+= Alege cheia...
+> Choose the key...
+= Parola .kdbx:
+> .kdbx password:
+= Importă KDBX
+> Import KDBX
+= Fișier CSV sau KeePass XML
+> CSV or KeePass XML file
+= Alege CSV/XML
+> Choose CSV/XML
+= Importă CSV
+> Import CSV
+= Importă KeePass XML
+> Import KeePass XML
+= Chrome, Edge, Brave: cum exporți parolele în CSV
+> Chrome, Edge, Brave: how to export the passwords to CSV
+= {browser}: deschide
+> {browser}: open
+= Acolo alegi „Exportă parolele” și salvezi fișierul CSV.
+> There, choose “Export passwords” and save the CSV file.
+= Nu am găsit niciun profil Firefox cu parole salvate.
+> I found no Firefox profile with saved passwords.
+= Caută din nou
+> Search again
+= Profil: {}
+> Profile: {}
+= Parola principală Firefox:
+> Firefox primary password:
+= Importă din Firefox
+> Import from Firefox
+= importul s-a oprit neașteptat
+> the import stopped unexpectedly
+= Parola principală Firefox nu se potrivește.
+> The Firefox primary password does not match.
+= Parola nu se potrivește. Tastează parola principală a profilului Firefox.
+> The password does not match. Type the primary password of the Firefox profile.
+= Profilul Firefox are o parolă principală. Tastează-o ca să-i citesc parolele.
+> The Firefox profile has a primary password. Type it so I can read its passwords.
+= Parola principală Firefox
+> Firefox primary password
+= Importul din Firefox a fost anulat.
+> The import from Firefox was cancelled.
+= Nimic nou de importat: toate cele {already_there} elemente sunt deja în seif.
+> Nothing new to import: all {already_there} items are already in the vault.
+= Nu au fost găsite parole de importat.
+> No passwords to import were found.
+= Importul nu a găsit parole care pot fi adăugate: {}
+> The import found no passwords that can be added: {}
+= Import reușit: {count} elemente adăugate.
+> Import complete: {count} items added.
+= \sAlte {already_there} erau deja în seif și nu au fost adăugate din nou.
+> \sAnother {already_there} were already in the vault and were not added again.
+= \sAtenție: {}
+> \sAttention: {}
+= Importul a eșuat: {e}
+> The import failed: {e}
+=* Cheia seifului blocată în RAM
+> Vault key locked in RAM
+=* Cheia seifului criptată în RAM
+> Vault key encrypted in RAM
+=* Memoria Umbra închisă altor programe
+> Umbra's memory closed to other programs
+=* Se încarcă doar biblioteci semnate
+> Only signed libraries are loaded
+=* Extensiile injectate de alte programe sunt blocate
+> Extensions injected by other programs are blocked
+=* Bibliotecile din rețea și din dosare nesigure sunt blocate
+> Libraries from the network and unsafe folders are blocked
+=* Codul generat în timpul rulării e interzis
+> Code generated at run time is forbidden
+=* Fereastra e ascunsă din capturile de ecran
+> The window is hidden from screenshots
+=* Parolele se tastează pe ecranul securizat
+> Passwords are typed on the secure screen
+=* Blocare la Win+L, schimbarea utilizatorului și repaus
+> Locks on Win+L, user switching and sleep
+=* Fără copii ale memoriei la o cădere
+> No memory copies after a crash
+=* Niciun depanator atașat
+> No debugger attached
+= Seiful a revenit la copia din {when} ({entries} elemente) și a fost blocat. Deschide-l cu parola valabilă la data copiei (sau cu codurile de recuperare de atunci). Starea de dinainte e păstrată ca o copie; o poți restaura la fel.
+> The vault returned to the copy from {when} ({entries} items) and was locked. Open it with the password valid on the date of the copy (or with the recovery codes from then). The state before is kept as a copy; you can restore it the same way.
+= Schimbă parola
+> Change password
+= {first} … ({n} rânduri)
+> {first} … ({n} lines)
+= Cheia stă doar în memoria de lucru; Windows nu o mută pe disc, în fișierul de paginare.
+> The key stays only in working memory; Windows does not move it to the disk, into the page file.
+= Între două folosiri, cheia stă criptată în memorie.
+> Between uses, the key stays encrypted in memory.
+= Celelalte programe pornite de tine nu pot citi memoria Umbra.
+> Other programs you started cannot read Umbra's memory.
+= În Umbra intră doar biblioteci (DLL) semnate de Microsoft.
+> Only libraries (DLLs) signed by Microsoft get into Umbra.
+= Programele care se agață de toate ferestrele nu intră în Umbra.
+> Programs that hook into every window do not get into Umbra.
+= Umbra nu încarcă biblioteci aflate pe rețea sau în dosare cu drepturi scăzute.
+> Umbra does not load libraries from the network or from folders with low rights.
+= În memoria Umbra nu se poate crea cod nou cât rulează.
+> No new code can be created in Umbra's memory while it runs.
+= Programele care fac capturi sau filmează ecranul văd fereastra neagră.
+> Programs that take screenshots or record the screen see a black window.
+= Parola principală se scrie pe un ecran separat, ca acela de la Ctrl+Alt+Del.
+> The master password is typed on a separate screen, like the one at Ctrl+Alt+Del.
+= Seiful se blochează singur când blochezi Windows, schimbi utilizatorul sau calculatorul intră în repaus.
+> The vault locks by itself when you lock Windows, switch users or the computer goes to sleep.
+= Dacă Umbra se oprește brusc, Windows nu păstrează memoria ei într-un fișier de eroare.
+> If Umbra stops suddenly, Windows does not keep its memory in an error file.
+= Niciun program nu urmărește Umbra pas cu pas.
+> No program is following Umbra step by step.
+= Datele tale
+> Your data
+= Deschide folderul
+> Open the folder
+= Folderul nu s-a deschis: {e}
+> The folder did not open: {e}
+= Folderul Date:
+> Date folder:
+= Seiful deschis:
+> Open vault:
+= Seiful e în afara folderului „Date”: se copiază separat.
+> The vault is outside the “Date” folder: copy it separately.
+= Se mută datele. Așteaptă până apare mesajul că s-au mutat.
+> Moving the data. Wait for the message that it was moved.
+= Alege alt loc pentru Date
+> Choose another place for Date
+= Unde să stea folderul Date
+> Where the Date folder should be
+= Tot ce e în „Date” se mută în „{}”, iar seiful se blochează.
+> Everything in “Date” moves to “{}”, and the vault locks.
+= În „{}” e deja un folder „Date”: Umbra îl folosește pe acela, iar cel de acum rămâne unde e. Seiful se blochează.
+> “{}” already has a “Date” folder: Umbra uses that one, and the current one stays where it is. The vault locks.
+= Se scriu încă copiile de rezervă: încearcă din nou când termină.
+> The backups are still being written: try again when they finish.
+= Folderul „Date” e acum în „{}”.
+> The “Date” folder is now in “{}”.
+= {n} de {many}
+> {n} {many}
+= secundă
+> second
+= {} și {}
+> {} and {}
+= ultimele {n} {}
+> the last {n} {}
+= de copii
+> copies
+= Schimbă parola cu care se deschide seiful
+> Change the password that opens the vault
+= Cipul TPM, codurile de recuperare, formatul seifului
+> The TPM chip, the recovery codes, the vault format
+= Copiile seifului și restaurarea lor
+> The vault's backups and restoring them
+= Ce protecții sunt active acum
+> Which protections are active now
+= Toate cele {total} protecții sunt active.
+> All {total} protections are active.
+= {on} din {total} protecții sunt active.
+> {on} of {total} protections are active.
+= Umbra le întreabă pe Windows din câteva în câteva secunde.
+> Umbra asks Windows about them every few seconds.
+= Pornește din Setări
+> Turn on in Settings
+= Schimbă parola principală
+> Change the master password
+= Seiful e în formatul vechi (v1). Parola se poate schimba după migrarea la formatul nou, din „Cip și recuperare”.
+> The vault is in the old format (v1). The password can be changed after migrating to the new format, from “Chip and recovery”.
+= Mergi la Cip și recuperare
+> Go to Chip and recovery
+= Parola acestui seif nu se schimbă de aici.
+> The password of this vault is not changed here.
+= Îți trebuie parola de acum. Codurile de recuperare rămân aceleași. Copiile de rezervă făcute până acum se deschid în continuare cu parola veche.
+> You need the current password. The recovery codes stay the same. Backups made until now still open with the old password.
+= Fișierul-cheie rămâne același.
+> The key file stays the same.
+= Parolele se tastează pe ecranul securizat: întâi parola de acum, apoi parola nouă, de două ori.
+> The passwords are typed on the secure screen: first the current one, then the new one, twice.
+= Parola de acum
+> Current password
+= Parola nouă
+> New password
+= Parolă {} · ghicită în {}
+> Password: {} · guessed in {}
+= Parola nouă, încă o dată
+> The new password, once more
+= Tastează parola principală pe care o folosești acum.
+> Type the master password you use now.
+= Tastează parola principală nouă, apoi încă o dată.
+> Type the new master password, then once more.
+= Scrie parola de acum.
+> Type the current password.
+= Scrie parola nouă.
+> Type the new password.
+= Parola nouă nu e la fel de ambele dăți.
+> The new password is not the same both times.
+= Parola nouă e la fel ca cea de acum.
+> The new password is the same as the current one.
+= Parola principală a fost schimbată. De acum seiful se deschide cu parola nouă; codurile de recuperare au rămas aceleași.
+> The master password was changed. From now on the vault opens with the new password; the recovery codes stayed the same.
+= Nimic de arătat aici pentru acest seif.
+> Nothing to show here for this vault.
+= Seiful
+> The vault
+= Format nou (v2), legat de cipul TPM
+> New format (v2), bound to the TPM chip
+= Seiful se deschide doar pe acest calculator, cu parola corectă și cu aceeași pornire a calculatorului (PCR7). Pe alt calculator se deschide doar cu două coduri de recuperare.
+> The vault opens only on this computer, with the right password and the same computer startup state (PCR7). On another computer it opens only with two recovery codes.
+= Format nou (v2), fără legare de cip
+> New format (v2), not bound to a chip
+= Parola și Argon2 sunt singura frână împotriva ghicirii parolei.
+> The password and Argon2 are the only brake against guessing the password.
+= Format vechi (v1)
+> Old format (v1)
+= Migrarea la formatul nou aduce codurile de recuperare noi, schimbarea parolei, copiile de rezervă și, dacă vrei, legarea de cipul TPM.
+> Migrating to the new format brings the new recovery codes, changing the password, backups and, if you like, binding to the TPM chip.
+= Migrează la formatul nou…
+> Migrate to the new format…
+= Seiful e rescris în formatul nou, cu o cheie nouă; originalul se copiază alături și rămâne până îl ștergi. Seiful-momeală se păstrează. Introdu parola principală din nou:
+> The vault is rewritten in the new format, with a new key; the original is copied next to it and stays until you delete it. The decoy vault is kept. Enter the master password again:
+= Migrează
+> Migrate
+= Cipul TPM
+> TPM chip
+= Greșeli numărate de cip: {} din {}
+> Failures counted by the chip: {} of {}
+= Numărătoarea e comună cu PIN-ul Windows Hello. Cipul iartă o greșeală la {}. Umbra se oprește la {stop}, ca Windows Hello să nu se blocheze.{}
+> The count is shared with the Windows Hello PIN. The chip forgives one failure every {}. Umbra stops at {stop}, so that Windows Hello does not lock.{}
+= \sCipul este blocat acum.
+> \sThe chip is locked now.
+= Contorul cipului nu a putut fi citit.
+> The chip's counter could not be read.
+= Citește din nou
+> Read again
+= Actualizare de BIOS sau Secure Boot
+> BIOS or Secure Boot update
+= O actualizare de BIOS, de firmware sau de Secure Boot schimbă starea de pornire, iar cipul nu mai eliberează seiful. Pregătește-l chiar înainte: cât e activă, pregătirea lasă seiful să se deschidă cu parola și pe starea nouă. Se încheie singură după prima folosire, după o repornire fără schimbări sau după 7 zile.
+> A BIOS, firmware or Secure Boot update changes the startup state, and the chip no longer releases the vault. Prepare it right before: while active, the preparation lets the vault open with the password in the new state too. It ends by itself after the first use, after a restart without changes or after 7 days.
+= Pornește pregătirea din nou
+> Start the preparation again
+= Pregătește actualizarea…
+> Prepare the update…
+= Introdu parola principală din nou (o verifică cipul):
+> Enter the master password again (the chip checks it):
+= Pornește pregătirea
+> Start the preparation
+= Oricare două din cele trei coduri deschid seiful fără parolă, pe orice calculator. Fă un set nou dacă ai pierdut un cod sau bănuiești că l-a văzut cineva: setul vechi nu mai funcționează după aceea.
+> Any two of the three codes open the vault without a password, on any computer. Make a new set if you lost a code or suspect that someone saw it: the old set no longer works after that.
+= Fă un set nou de coduri
+> Make a new set of codes
+= Rămășițe din formatul vechi
+> Leftovers from the old format
+= Aceste fișiere încă deschid datele de dinainte de migrare, cu vechea protecție:
+> These files still open the data from before the migration, with the old protection:
+= Am verificat seiful nou: șterge-le
+> I checked the new vault: delete them
+= Migrare la formatul nou
+> Migration to the new format
+= Tastează parola principală a seifului.
+> Type the vault's master password.
+= Pregătire pentru actualizare
+> Update preparation
+= Tastează parola principală; o verifică cipul TPM.
+> Type the master password; the TPM chip checks it.
+= Set nou de coduri de recuperare. Setul vechi nu mai funcționează.
+> New set of recovery codes. The old set no longer works.
+= {n} fișiere din formatul vechi au fost suprascrise și șterse.
+> {n} old-format files were overwritten and deleted.
+= Copiile de rezervă nu sunt disponibile pentru acest seif.
+> Backups are not available for this vault.
+= Umbra face singură o copie când deschizi seiful după mai mult de 24 de ore și una când îl blochezi sau închizi programul, dacă s-a schimbat ceva. Fiecare copie e citită înapoi după scriere. Se păstrează {}; numărul se alege în Setări.
+> Umbra makes a copy by itself when you open the vault after more than 24 hours and another when you lock it or close the program, if something changed. Each copy is read back after writing. It keeps {}; you choose the number in Settings.
+= O copie se deschide cu parola și codurile de recuperare valabile în ziua în care a fost făcută.
+> A copy opens with the password and the recovery codes valid on the day it was made.
+= Fă o copie acum
+> Make a copy now
+= Copiile
+> The copies
+= Încă nu există nicio copie.
+> There are no copies yet.
+= \s· starea de dinaintea unei restaurări
+> \s· the state before a restore
+= \s· la închidere
+> \s· on closing
+= Restaurează…
+> Restore…
+= Seiful revine la starea din {when} și se blochează; îl deschizi apoi cu parola valabilă atunci. Starea de acum se păstrează întâi ca o copie, deci și restaurarea se poate anula la fel.
+> The vault returns to the state from {when} and locks; you then open it with the password valid at that time. The current state is kept first as a copy, so the restore can be undone the same way.
+= Da, restaurează
+> Yes, restore
+= Copie făcută și verificată.
+> Copy made and checked.
+= Ecranul securizat pentru parole
+> Secure screen for passwords
+= Parola principală se tastează pe un ecran separat al Windows, unde alte programe nu văd tastele.
+> The master password is typed on a separate Windows screen, where other programs do not see the keys.
+= Ecranul securizat nu a mers ultima dată: {reason}.
+> The secure screen did not work last time: {reason}.
+= Încearcă din nou
+> Try again
+= Ascunde fereastra din capturile de ecran
+> Hide the window from screenshots
+= Programele care fac capturi, filmează ecranul sau îl partajează văd fereastra Umbra neagră.
+> Programs that take screenshots, record or share the screen see the Umbra window black.
+= Blocarea automată
+> Automatic locking
+= Seiful se blochează după {} fără activitate.
+> The vault locks after {} without activity.
+= Golirea clipboardului
+> Clearing the clipboard
+= O parolă copiată se șterge din clipboard după {}.
+> A copied password is removed from the clipboard after {}.
+= Copiile de rezervă
+> Backups
+= Se păstrează {} ale seifului. Cele mai vechi se șterg la următoarea copie.
+> It keeps {} of the vault. The oldest are deleted at the next copy.
+= Minimizează
+> Minimize
+= Restaurează
+> Restore
+= Maximizează
+> Maximize
+= Parole, fraze și nume de utilizator noi
+> New passwords, phrases and user names
+= « Înapoi la parole
+> « Back to passwords
+= Sau apasă Esc
+> Or press Esc
+= Ce face și cum se folosește, pas cu pas
+> What it does and how to use it, step by step
+=* cratimă  -
+> hyphen  -
+=* punct  .
+> dot  .
+=* liniuță jos  _
+> underscore  _
+=* spațiu
+> space
+= Frază din cuvinte
+> Word phrase
+= Nume de utilizator
+> User name
+= Putere:
+> Strength:
+= ({bits:.0} de biți)
+> ({bits:.0} bits)
+= Un calculator foarte rapid, cu 10 miliarde de încercări pe secundă, ar avea nevoie de {} ca s-o ghicească.
+> A very fast computer, making 10 billion guesses a second, would need {} to guess it.
+= Un nume întâmplător, care nu spune cine ești. Folosește câte unul pentru fiecare site.
+> A random name that does not say who you are. Use one for each site.
+= Lungime
+> Length
+= {} caractere
+> {} characters
+= Caractere
+> Characters
+= Fără caractere care se confundă (0/O, 1/l/I)
+> No look-alike characters (0/O, 1/l/I)
+= Cuvinte
+> Words
+= Între cuvinte
+> Between words
+= O majusculă și o cifră (cerute de multe site-uri)
+> A capital letter and a digit (required by many sites)
+= Pentru site-ul
+> For the site
+= ex: github (nu e obligatoriu)
+> e.g. github (optional)
+= 🎲  Generează din nou
+> 🎲  Generate again
+= 📋  Copiază
+> 📋  Copy
+= +  Folosește într-un element nou
+> +  Use in a new item
+= Fraza
+> Phrase
+= Numele
+> Name
+= Am deschis „Element nou” cu ce ai generat. Completează restul și apasă „Salvează”.
+> “New item” is open with what you generated. Fill in the rest and press “Save”.
+= Datele sunt deja acolo.
+> The data is already there.
+= Folderul ales e chiar în „Date”: alege altul.
+> The chosen folder is inside “Date” itself: choose another.
+= Folderul nu poate fi citit: {e}
+> The folder cannot be read: {e}
+= „{}” există deja: alege un folder gol.
+> “{}” already exists: choose an empty folder.
+= Locul nou nu a putut fi reținut: {e}
+> The new place could not be remembered: {e}
+= Datele nu au fost mutate, au rămas unde erau: {e}
+> The data was not moved, it stayed where it was: {e}
+= Copia veche din „{}” nu a putut fi ștearsă: {e}
+> The old copy in “{}” could not be deleted: {e}
+= „{}” nu s-a copiat la fel
+> “{}” was not copied the same
+= slabă
+> weak
+= bună
+> good
+= foarte bună
+> very good
+= sub o secundă
+> under a second
+= câteva secunde
+> a few seconds
+= oră
+> hour
+= {} de ani
+> {} years
+= mai mult decât vârsta Universului
+> longer than the age of the Universe
+= acum {}
+> {} ago
+= lună
+> month
+= Dosarul copiilor nu poate fi creat: {e}
+> The backups folder cannot be created: {e}
+= Copia de rezervă nu a putut fi făcută: {e}
+> The backup could not be made: {e}
+= Copiile de rezervă sunt pentru seiful principal în formatul nou (v2).
+> Backups are for the main vault in the new format (v2).
+= Copia e la fel ca seiful, dar nu toate elementele se pot citi din ea ({e}). Copiile vechi au rămas toate: poți restaura una dintre ele.
+> The copy is identical to the vault, but not all items can be read from it ({e}). The old copies are all still there: you can restore one of them.
+= Copia aleasă nu e o copie întreagă a acestui seif (alt seif, o copie din formatul vechi sau un fișier deteriorat). Seiful nu a fost schimbat.
+> The chosen copy is not a whole copy of this vault (another vault, a copy in the old format or a damaged file). The vault was not changed.
+= Restaurarea nu a reușit, seiful nu a fost schimbat: {other}
+> The restore failed, the vault was not changed: {other}
+= ce s-a scris nu e la fel la citirea înapoi
+> what was written does not read back the same
+= umbra-importer.exe lipsește de lângă umbra.exe ({})
+> umbra-importer.exe is missing next to umbra.exe ({})
+= parola principală Firefox nu se potrivește
+> the Firefox primary password does not match
+= profilul Firefox are o parolă principală
+> the Firefox profile has a primary password
+= {name} nu poate fi citit: {e}
+> {name} cannot be read: {e}
+= {name} are {} MB; se importă fișiere de cel mult {} MB
+> {name} is {} MB; files of at most {} MB are imported
+= răspunsul importatorului nu e valid: {e}
+> the importer's answer is not valid: {e}
+= seiful nu are destul loc: importul are {} elemente noi, iar în seif mai încap aproximativ {room}. Nu s-a importat nimic.
+> the vault does not have enough room: the import has {} new items, and about {room} more fit in the vault. Nothing was imported.
+= Parola principală sau fișierul-cheie nu sunt corecte.
+> The master password or the key file is not correct.
+= \sCipul TPM a numărat încercarea.
+> \sThe TPM chip counted the attempt.
+= \sDacă ai uitat parola, deschide seiful cu două coduri de recuperare și alege o parolă nouă.
+> \sIf you forgot the password, open the vault with two recovery codes and choose a new password.
+= Prea multe parole greșite la rând. Umbra așteaptă {} înainte de următoarea încercare, ca să nu consume limita cipului TPM, comună cu PIN-ul Windows Hello. Dacă ai uitat parola, folosește codurile de recuperare.
+> Too many wrong passwords in a row. Umbra waits {} before the next attempt, so as not to use up the TPM chip's limit, shared with the Windows Hello PIN. If you forgot the password, use the recovery codes.
+= Cipul TPM a numărat {failed} greșeli din {max} permise, comune cu PIN-ul Windows Hello. Umbra nu mai încearcă până nu scade contorul (cipul iartă o greșeală la {}), ca Windows Hello să nu se blocheze. Între timp poți deschide seiful cu două coduri de recuperare.
+> The TPM chip counted {failed} failures out of {max} allowed, shared with the Windows Hello PIN. Umbra makes no more attempts until the counter goes down (the chip forgives one failure every {}), so that Windows Hello does not lock. Meanwhile you can open the vault with two recovery codes.
+= Cipul TPM este blocat temporar după prea multe parole greșite și refuză orice parolă{}. Seiful se poate deschide acum doar cu două coduri de recuperare, care nu trec prin cip.
+> The TPM chip is temporarily locked after too many wrong passwords and refuses any password{}. The vault can now be opened only with two recovery codes, which do not go through the chip.
+= \s(iartă o greșeală la {})
+> \s(it forgives one failure every {})
+= Starea de pornire a calculatorului s-a schimbat (actualizare de BIOS sau Secure Boot), nu parola. Cipul TPM a refuzat fără să numere încercarea. Deschide seiful cu două coduri de recuperare; Umbra îl leagă apoi de noua stare. Data viitoare folosește „Pregătire pentru actualizare” înainte de o astfel de actualizare.
+> The computer's startup state changed (a BIOS or Secure Boot update), not the password. The TPM chip refused without counting the attempt. Open the vault with two recovery codes; Umbra then binds it to the new state. Next time, use “Update preparation” before such an update.
+= Starea de pornire s-a schimbat, dar pregătirea pentru actualizare expirase (7 zile). Deschide seiful cu două coduri de recuperare; Umbra îl leagă apoi de noua stare.
+> The startup state changed, but the update preparation had expired (7 days). Open the vault with two recovery codes; Umbra then binds it to the new state.
+= Cipul TPM nu recunoaște secretul acestui seif: cipul a fost șters, seiful e pe alt calculator sau blocul cu secretul e deteriorat. Deschide seiful cu două coduri de recuperare; Umbra sigilează apoi un secret nou pe cipul acestui calculator.
+> The TPM chip does not recognize this vault's secret: the chip was cleared, the vault is on another computer or the block with the secret is damaged. Open the vault with two recovery codes; Umbra then seals a new secret on this computer's chip.
+= Seiful e legat de un cip TPM, dar cipul nu poate fi folosit acum ({detail}). Pe un alt calculator sau fără TPM, seiful se deschide cu două coduri de recuperare.
+> The vault is bound to a TPM chip, but the chip cannot be used now ({detail}). On another computer or without a TPM, the vault opens with two recovery codes.
+= {s} secunde
+> {s} seconds
+= {} minute
+> {} minutes
+= {} ore
+> {} hours
+= Fișierul seifului nu există: {}
+> The vault file does not exist: {}
+= Ultima salvare a fost întreruptă, iar seiful nu a putut fi refăcut: {e}
+> The last save was interrupted and the vault could not be rebuilt: {e}
+= Seiful nu s-a deschis.
+> The vault did not open.
+= Fișierul seifului nu poate fi citit: {e}
+> The vault file cannot be read: {e}
+= cipul nu a fost găsit
+> the chip was not found
+= Seiful nu s-a deschis: {other}
+> The vault did not open: {other}
+= Starea de pornire s-a schimbat după actualizare. Seiful s-a deschis prin pregătirea pentru actualizare și a fost legat de noua stare; pregătirea s-a încheiat.
+> The startup state changed after the update. The vault opened through the update preparation and was bound to the new state; the preparation has ended.
+= Pregătirea pentru actualizare s-a încheiat fără să fie folosită (calculatorul a repornit fără schimbarea stării de pornire, sau au trecut 7 zile). Secretul din cip a fost înlocuit.
+> The update preparation ended without being used (the computer restarted without a change of startup state, or 7 days passed). The secret in the chip was replaced.
+= Seiful e deschis, dar re-sigilarea în cipul TPM nu a reușit ({detail}). Fișierul nu s-a schimbat; Umbra reîncearcă la următoarea deblocare.
+> The vault is open, but sealing it again in the TPM chip failed ({detail}). The file was not changed; Umbra tries again at the next unlock.
+= Pregătire pentru actualizare activă din {since}, mai are {}. Până la folosire, seiful nu e legat de starea de pornire.
+> Update preparation active since {since}, {} left. Until it is used, the vault is not bound to the startup state.
+= Dosarul seifului nu poate fi creat: {e}
+> The vault folder cannot be created: {e}
+= Aici a rămas un seif dintr-o salvare întreruptă. Deblochează-l cu parola lui sau alege alt nume pentru cel nou.
+> A vault from an interrupted save is still here. Unlock it with its password or choose another name for the new one.
+= Seiful nu a putut fi creat: {e}
+> The vault could not be created: {e}
+= Seiful este deja în formatul nou (v2).
+> The vault is already in the new format (v2).
+= Există deja o copie v1 la {}. Mut-o sau șterge-o înainte de o nouă migrare.
+> There is already a v1 copy at {}. Move or delete it before a new migration.
+= Copia v1 nu a putut fi făcută: {e}
+> The v1 copy could not be made: {e}
+= Parola principală sau fișierul-cheie nu sunt corecte; seiful nu a fost modificat.
+> The master password or the key file is not correct; the vault was not changed.
+= Migrarea nu a reușit, seiful nu a fost modificat: {other}
+> The migration failed, the vault was not changed: {other}
+= Seiful deschis nu este v2.
+> The open vault is not v2.
+= Primul cod
+> The first code
+= Al doilea cod
+> The second code
+= Codul {n}
+> Code {n}
+= {field}: caracterul „{character}” (între caracterele {}) nu apare în codurile de recuperare.
+> {field}: the character “{character}” (between characters {}) does not appear in recovery codes.
+= {field} are {n} caractere; un cod de recuperare întreg are 90. Verifică dacă l-ai copiat tot.
+> {field} has {n} characters; a whole recovery code has 90. Check that you copied all of it.
+= {field}: greșeală între caracterele {}.
+> {field}: mistake between characters {}.
+= {field}: greșeli între caracterele {}.
+> {field}: mistakes between characters {}.
+= {field} nu este un cod de recuperare UmbraVault v2.
+> {field} is not a UmbraVault v2 recovery code.
+= {} nu aparține acestui seif sau face parte dintr-un set vechi, înlocuit între timp.
+> {} does not belong to this vault or is part of an old set that was replaced in the meantime.
+= Cele două coduri trebuie să fie diferite și din același set: nu același cod de două ori și nici coduri din seturi diferite.
+> The two codes must be different and from the same set: not the same code twice, nor codes from different sets.
+= Seiful nu s-a deschis cu aceste coduri: {other}
+> The vault did not open with these codes: {other}
+= Noua autentificare nu a putut fi scrisă: {e}
+> The new sign-in could not be written: {e}
+= Setul nou de coduri nu a putut fi scris: {e}
+> The new set of codes could not be written: {e}
+= Parola nu este corectă; cipul TPM a numărat încercarea. Pregătirea nu a pornit.
+> The password is not correct; the TPM chip counted the attempt. The preparation did not start.
+= Pregătirea pentru actualizare cere un seif v2 legat de TPM, deschis cu parola.
+> Update preparation needs a v2 vault bound to the TPM, opened with the password.
+= Parola se poate schimba doar la un seif în formatul nou (v2). Migrează-l întâi din „Cip și recuperare”.
+> The password can be changed only for a vault in the new format (v2). Migrate it first from “Chip and recovery”.
+= Parola nouă nu poate fi goală.
+> The new password cannot be empty.
+= Parola curentă (sau fișierul-cheie) nu e corectă. Nimic nu s-a schimbat.
+> The current password (or the key file) is not correct. Nothing was changed.
+= Parola nouă trebuie să fie diferită de parola alternativă. Nimic nu s-a schimbat.
+> The new password must be different from the alternative password. Nothing was changed.
+= Seiful e plin: nu mai are loc pentru elemente noi
+> The vault is full: it has no room for new items
+= Seiful e deja deschis în altă fereastră Umbra sau în linia de comandă. Închide-l acolo, apoi încearcă din nou.
+> The vault is already open in another Umbra window or on the command line. Close it there, then try again.
+= Fișierul seifului a fost schimbat de alt program de când l-ai deschis, așa că Umbra nu a scris peste el și modificarea nu s-a salvat. Blochează seiful și deschide-l din nou.
+> The vault file was changed by another program since you opened it, so Umbra did not write over it and the change was not saved. Lock the vault and open it again.
+=* Intru cu
+> Signs in with
+= date 3DES de lungime greșită
+> 3DES data of the wrong length
+= profilul Firefox nu are nicio cheie pentru parole
+> the Firefox profile has no key for passwords
+= logins.json nu e valid: {e}
+> logins.json is not valid: {e}
+= logins.json are peste {MAX_ENTRIES} elemente
+> logins.json has more than {MAX_ENTRIES} items
+= {unreadable} elemente Firefox nu au putut fi decriptate și au fost sărite.
+> {unreadable} Firefox items could not be decrypted and were skipped.
+= key4.db nu are datele de verificare: {e}
+> key4.db does not have the check data: {e}
+= key4.db nu are tabela de chei: {e}
+> key4.db does not have the key table: {e}
+= cheile din key4.db nu pot fi citite: {e}
+> the keys in key4.db cannot be read: {e}
+= cheie key4.db: {e}
+> key4.db key: {e}
+= key4.db nu e o bază SQLite
+> key4.db is not an SQLite database
+= memorie insuficientă pentru key4.db
+> not enough memory for key4.db
+= key4.db nu poate fi citit: {e}
+> key4.db cannot be read: {e}
+= key4.db folosește o derivare de cheie necunoscută
+> key4.db uses an unknown key derivation
+= key4.db folosește o funcție de derivare necunoscută
+> key4.db uses an unknown derivation function
+= key4.db folosește un cifru necunoscut
+> key4.db uses an unknown cipher
+= key4.db are un vector de inițializare greșit
+> key4.db has a wrong initialization vector
+= key4.db folosește un algoritm necunoscut
+> key4.db uses an unknown algorithm
+= câmp nevalid
+> invalid field
+= cheia elementului nu e în key4.db
+> the item's key is not in key4.db
+= cheie 3DES scurtă
+> short 3DES key
+= vector 3DES greșit
+> wrong 3DES vector
+= cheie AES scurtă
+> short AES key
+= vector AES greșit
+> wrong AES vector
+= algoritm necunoscut
+> unknown algorithm
+= text nevalid
+> invalid text
+= date AES de lungime greșită
+> AES data of the wrong length
+= date goale
+> empty data
+= decriptare eșuată
+> decryption failed
+= structură DER nevalidă
+> invalid DER structure
+= număr de iterații nevalid
+> invalid number of iterations
+= fișierul-cheie KeePass nu e valid: {e}
+> the KeePass key file is not valid: {e}
+= fișierul KeePass nu a putut fi deschis: {e}
+> the KeePass file could not be opened: {e}
+= fișierul XML nu e text UTF-8
+> the XML file is not UTF-8 text
+= Umbra Importer este un serviciu intern folosit de aplicația UmbraVault. Deschide umbra.exe și folosește fila Import.
+> Umbra Importer is an internal service used by the UmbraVault application. Open umbra.exe and use the Import tab.
+= cererea nu a putut fi citită: {e}
+> the request could not be read: {e}
+= fișierul de importat e prea mare
+> the file to import is too large
+= cerere de import nevalidă: {e}
+> invalid import request: {e}
+= răspunsul nu a putut fi trimis: {e}
+> the answer could not be sent: {e}
+= importatorul a trimis {} elemente, peste limita de {MAX_ENTRIES}
+> the importer sent {} items, over the limit of {MAX_ENTRIES}
+= importatorul a trimis prea multe avertismente
+> the importer sent too many warnings
+= notițele
+> the notes
+= elementul {} are {name} nevalid (prea lung sau cu caractere nule)
+> item {} has an invalid {name} (too long or with null characters)
+= elementul {} are un cod 2FA nevalid
+> item {} has an invalid 2FA code
+= adresa nu e o pagină web (http sau https) și nu se deschide
+> the address is not a web page (http or https) and does not open
+= dosarul nu mai există
+> the folder no longer exists
+= numele dosarului are o virgulă sau ghilimele, pe care Explorer nu le primește
+> the folder name has a comma or quotation marks, which Explorer does not accept
+= importatorul nu a terminat în {0} s și a fost oprit
+> the importer did not finish in {0} s and was stopped
+= importatorul a trimis un răspuns prea mare și a fost oprit
+> the importer sent an answer that is too large and was stopped
+= importatorul s-a oprit cu codul {code:#x}: {message}
+> the importer stopped with code {code:#x}: {message}
+= sesiune Remote Desktop
+> Remote Desktop session
+= Scrie parola, apoi apasă Enter.
+> Type the password, then press Enter.
+= Parolele nu coincid. Scrie-o din nou.
+> The passwords do not match. Type it again.
+= Ecran securizat UmbraVault: tastele nu ajung la programele de pe desktopul obișnuit. Se închide singur în {left} s fără activitate.
+> UmbraVault secure screen: the keys do not reach programs on the ordinary desktop. It closes by itself in {left} s without activity.
+= Scrie parola încă o dată:
+> Type the password once more:
+= Parola:
+> Password:
+= CAPS LOCK ACTIV   ·   Tastatură: {}
+> CAPS LOCK ON   ·   Keyboard: {}
+= Tastatură: {}
+> Keyboard: {}
+= Anulează  (Esc)
+> Cancel  (Esc)
+= element
+> item
+= inactivitate
+> inactivity
+= copii
+> copies
+= titlul
+> the title
+= utilizatorul
+> the user
+= parola
+> the password
+= adresa
+> the address
+= categoria
+> the category
+= medie
+> fair
+= minut
+> minute
+= minute
+> minutes
+= secunde
+> seconds
+= ore
+> hours
+= zi
+> day
+= zile
+> days
+= an
+> year
+= ani
+> years
+= mie
+> thousand
+= mii
+> thousand
+= milion
+> million
+= milioane
+> million
+= miliard
+> billion
+= miliarde
+> billion
+= azi
+> today
+= luni
+> months
+= %d.%m.%Y
+> %d %b %Y
+= %d.%m.%Y %H:%M
+> %d %b %Y %H:%M
+= note
+> notes
+= Limba
+> Language
+=* LL/AA
+> MM/YY
+=* Schimbi limba
+> Changing the language
+=* La „Limba”, alege româna sau engleza. Poți și din fereastra de deblocare, din colțul din dreapta jos.
+> Under “Language”, choose Romanian or English. You can also do it in the unlock window, at the bottom right.
+=* Seiful e un singur fișier criptat. În el stau elementele: conturi și note secrete. Le așezi în dosare și le găsești cu „Căutare”.
+> The vault is a single encrypted file. It holds your items: accounts and secret notes. You put them in folders and find them with “Search”.
+=* În meniul Fișier, apasă „Element nou”. La „Tip” alegi între cont și notă secretă.
+> In the File menu, press “New item”. Under “Kind” choose an account or a secret note.
+=* La „Adresă” pune adresa site-ului, ca să-l poți deschide din Umbra.
+> Under “Address” put the address of the site, so you can open it from Umbra.
+=* Faci ordine în dosare
+> Tidying your folders
+=* Deasupra listei din stânga sunt două butoane: unul face un dosar nou, celălalt șterge dosarul ales.
+> Above the list on the left there are two buttons: one makes a new folder, the other deletes the chosen folder.
+=* Un element se mută din caseta lui, de la „Dosar”.
+> An item is moved from its box, under “Folder”.
+=* Când schimbi parola unui cont, cea veche rămâne păstrată în seif, criptată. Se vede în Pro.
+> When you change the password of an account, the old one stays in the vault, encrypted. It can be seen in Pro.
+=* Importul aduce în Umbra parolele din alt program sau din browser. Exportul le scoate din Umbra într-un fișier.
+> Import brings into Umbra the passwords from another program or from the browser. Export takes them out of Umbra into a file.
+=* Șterge fișierul CSV și golește Coșul de reciclare: în el parolele sunt necriptate.
+> Delete the CSV file and empty the Recycle Bin: the passwords in it are not encrypted.
+=* Apasă „Export” și alege KeePass sau CSV.
+> Press “Export” and choose KeePass or CSV.
+=* Fișierul KeePass e criptat cu o parolă aleasă de tine. Fișierul CSV conține parolele la vedere.
+> The KeePass file is encrypted with a password you choose. The CSV file shows the passwords in plain text.
+=* Copiile stau lângă seif, pe același disc. Pune din când în când una și în alt loc: „Deschide dosarul” te duce la ele.
+> The copies stay next to the vault, on the same disk. Now and then put one somewhere else too: “Open folder” takes you to them.
+=* Aici alegi cum se poartă Umbra: când se blochează, cum tastezi parola și unde îi stau datele.
+> Here you choose how Umbra behaves: when it locks, how you type the password and where its data is kept.
+=* Copiază folderul „Date” în alt loc: acolo e seiful.
+> Copy the “Date” folder somewhere else: your vault is in it.
+=* Închide Umbra și șterge folderul programului.
+> Close Umbra and delete the program's folder.
+=* Pro are tot ce are Free și uneltele de mai jos. Seiful e același: îl deschizi în Pro cu parola ta, fără nicio mutare.
+> Pro has everything Free has and the tools below. The vault is the same: you open it in Pro with your password, with nothing to move.
+=* Coduri 2FA, calculate în seif, lângă cont.
+> 2FA codes, worked out in the vault, next to the account.
+=* Extensie pentru Firefox, Chrome, Edge și Brave, plus completare din taste în orice fereastră.
+> An extension for Firefox, Chrome, Edge and Brave, plus filling in with a shortcut in any window.
+=* Carduri, conturi bancare, acte, rețele Wi-Fi și servere, fiecare cu câmpurile lui.
+> Cards, bank accounts, documents, Wi-Fi networks and servers, each with its own fields.
+=* Fișiere atașate la elemente și fișiere criptate separat, cu parolă.
+> Files attached to items, and files encrypted separately with a password.
+=* Parolele de pe stick: le iei cu tine și le folosești pe orice calculator cu Windows.
+> Passwords on a USB stick: take them with you and use them on any computer with Windows.
+=* Un stick USB ca a doua cheie a seifului.
+> A USB stick as the second key of the vault.
+=* Auditul parolelor, verificarea celor compromise și istoricul fiecărui cont.
+> The password audit, the check for leaked passwords and the history of each account.
+=* Copii de rezervă scrise și în al doilea loc: alt disc, un stick sau un folder sincronizat.
+> Backup copies written to a second place too: another disk, a stick or a synchronised folder.
+=* Ștergere sigură a fișierelor, tipărire și salvare ca PDF.
+> Secure deletion of files, printing and saving as PDF.
+= În plus în Pro
+> More in Pro
+= În folderul „Date” stau setările și seifurile noi. Copiază-l ca să ai totul pe alt calculator sau pe stick.
+> The “Date” folder holds the settings and the new vaults. Copy it to have everything on another computer or on a stick.
+= {} Dacă seiful are un fișier-cheie, alege-l mai sus.
+> {} If the vault has a key file, choose it above.
+= Are cod 2FA. Se vede în Pro.
+> Has a 2FA code. It can be seen in Pro.
+= Are fișiere atașate. Se deschid în Pro.
+> Has attached files. They open in Pro.
+= Fișierul criptat se deschide în Pro.
+> The encrypted file opens in Pro.
+= \sFișierele atașate lui rămân în folderul „Atașamente Umbra”.
+> \sThe files attached to it stay in the “Atașamente Umbra” folder.
+= \sParola fișierului criptat se șterge odată cu el.
+> \sThe password of the encrypted file is deleted together with it.
+= Browserul păstrează parolele legate de el. Le exporți într-un fișier CSV, apoi îl imporți aici. După import, șterge fișierul CSV și golește Coșul de reciclare: în el parolele sunt necriptate.
+> The browser keeps the passwords tied to itself. Export them to a CSV file, then import it here. After the import, delete the CSV file and empty the Recycle Bin: the passwords in it are not encrypted.
+= Umbra Vault Free nu a pornit
+> Umbra Vault Free did not start
+= Ștergi dosarul „{folder}” și elementul din el? Nu se poate anula.
+> Delete the folder “{folder}” and the item in it? This cannot be undone.
+= Ștergi dosarul „{folder}” și cele {n} elemente din el? Nu se poate anula.
+> Delete the folder “{folder}” and the {n} items in it? This cannot be undone.
+= Setările și seifurile noi stau în „{}”. Păstrează o copie a acestui folder și a seifului, dacă îl pui în altă parte.
+> The settings and the new vaults are in “{}”. Keep a copy of this folder and of the vault if you put the vault somewhere else.
+= Stick-ul cu fișierul-cheie a fost scos: seiful s-a blocat.
+> The stick with the key file was removed: the vault locked.

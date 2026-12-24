@@ -1,0 +1,31 @@
+[package]
+name = "umbra-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+build = "build.rs"
+
+[[bin]]
+name = "umbra"
+path = "src/main.rs"
+
+[dependencies]
+umbra-lang = { path = "../umbra-lang" }
+umbra-crypto = { path = "../umbra-crypto" }
+umbra-win = { path = "../umbra-win" }
+umbra-sandbox = { path = "../umbra-sandbox" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true
+subtle.workspace = true
+hex.workspace = true
+eframe = "0.29"
+raw-window-handle = "0.6"
+rfd = "0.15"
+hmac = "0.12"
+sha2 = "0.10"
+chrono = "0.4"
+keepass = { version = "0.8", features = ["save_kdbx4"] }
+rust-argon2 = "3"

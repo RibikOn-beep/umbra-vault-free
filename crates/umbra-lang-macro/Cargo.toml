@@ -1,0 +1,8 @@
+[package]
+name = "umbra-lang-macro"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+proc-macro = true

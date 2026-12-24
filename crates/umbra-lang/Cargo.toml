@@ -1,0 +1,12 @@
+[package]
+name = "umbra-lang"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+umbra-lang-macro = { path = "../umbra-lang-macro" }
+
+[target.'cfg(windows)'.dependencies.windows-sys]
+version = "0.59"
+features = ["Win32_Globalization"]

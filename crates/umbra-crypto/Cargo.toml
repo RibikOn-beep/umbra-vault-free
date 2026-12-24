@@ -1,0 +1,38 @@
+[package]
+name = "umbra-crypto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+umbra-lang = { path = "../umbra-lang" }
+argon2.workspace = true
+chacha20poly1305.workspace = true
+aes-gcm.workspace = true
+blake3.workspace = true
+zeroize.workspace = true
+getrandom.workspace = true
+rand_core.workspace = true
+serde.workspace = true
+rmp-serde.workspace = true
+subtle.workspace = true
+thiserror.workspace = true
+hex.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies.windows-sys]
+version = "0.59"
+features = [
+    "Win32_Foundation",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Memory",
+    "Win32_System_Threading",
+]
+
+[target.'cfg(windows)'.dependencies.windows-sys]
+version = "0.59"
+features = [
+    "Win32_Foundation",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Memory",
+]
