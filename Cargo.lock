@@ -3696,7 +3696,7 @@ dependencies = [
 
 [[package]]
 name = "umbra-app"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "chrono",
  "data-encoding",
@@ -3721,7 +3721,7 @@ dependencies = [
 
 [[package]]
 name = "umbra-crypto"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -3742,7 +3742,7 @@ dependencies = [
 
 [[package]]
 name = "umbra-lang"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "umbra-lang-macro",
  "windows-sys 0.59.0",
@@ -3750,11 +3750,11 @@ dependencies = [
 
 [[package]]
 name = "umbra-lang-macro"
-version = "1.0.0"
+version = "1.0.1"
 
 [[package]]
 name = "umbra-sandbox"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "aes",
  "base64",
@@ -3776,7 +3776,7 @@ dependencies = [
 
 [[package]]
 name = "umbra-win"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "aes",
  "getrandom 0.2.17",
