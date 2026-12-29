@@ -16,6 +16,7 @@ pub mod tpm;
 pub mod tpm2;
 pub mod usb_watchdog;
 pub mod window;
+pub mod wipe_alloc;
 
 pub use awake::awake;
 pub use clipboard::{
@@ -27,7 +28,7 @@ pub use memory::LockedSecretBuffer;
 pub use process::{
     apply_process_hardening, apply_signed_images_only, debugger_attached,
     back_to_error_reporting, enforce_strict_dll_signature_policy, exclude_from_error_reporting, mitigation_status,
-    process_memory_closed, process_memory_closed_for, restrict_process_access, MitigationStatus,
+    no_crash_reports, process_memory_closed, process_memory_closed_for, restrict_process_access, MitigationStatus,
     ProcessHardeningStatus,
 };
 pub use secure_desktop::{
@@ -40,6 +41,7 @@ pub use browser::{open_folder, open_in_browser, web_address};
 pub use tpm::{is_tpm_available, seal_secret_with_tpm, unseal_secret_with_tpm};
 pub use tpm2::{is_tpm2_available, DictionaryAttackInfo, HierarchyAuthInfo, Tpm2Sealer};
 pub use usb_watchdog::{list_removable_drives, UsbDriveInfo};
+pub use wipe_alloc::WipingAllocator;
 pub use window::{
     capture_exclusion_active, set_exclude_from_capture,
 };

@@ -248,3 +248,11 @@ pub fn exclude_from_error_reporting() -> bool {
         windows_sys::Win32::System::ErrorReporting::WerAddExcludedApplication(path.as_ptr(), 0) == 0
     }
 }
+
+/// If this program crashes, Windows makes no report, so no copy of its memory either. For a
+/// program that may not write in the registry, as [`exclude_from_error_reporting`] does.
+pub fn no_crash_reports() {
+    use windows_sys::Win32::System::Diagnostics::Debug::{SetErrorMode, SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX};
+    // SAFETY: no pointers.
+    unsafe { SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX) };
+}

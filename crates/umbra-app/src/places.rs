@@ -27,9 +27,12 @@ fn app_data() -> Option<PathBuf> {
 
 /// Whether a file can be made in `dir` (which exists).
 fn can_write(dir: &Path) -> bool {
-    let probe = dir.join(format!(".umbra-proba-{}", std::process::id()));
-    let ok = fs::write(&probe, b"").is_ok();
-    let _ = fs::remove_file(&probe);
+    let Ok(id) = umbra_crypto::random_array::<8>() else { return false };
+    let probe = dir.join(format!(".umbra-proba-{}", hex::encode(id)));
+    let ok = fs::File::create_new(&probe).is_ok();
+    if ok {
+        let _ = fs::remove_file(&probe);
+    }
     ok
 }
 
@@ -223,31 +226,71 @@ fn carry_out_in(
         return Ok((target, None));
     }
     // Another drive: copied, checked, then deleted here.
-    if let Err(e) = copy_tree(old, &target).and_then(|()| note_place(&target)) {
-        let _ = fs::remove_dir_all(&target);
-        return Err(failed(e));
-    }
+    copy_over(old, &target, &note_place).map_err(failed)?;
     let left = fs::remove_dir_all(old)
         .err()
         .map(|e| tf!("Copia veche din „{}” nu a putut fi ștearsă: {e}", old.display()));
     Ok((target, left))
 }
 
-fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
-    fs::create_dir_all(to)?;
+/// Copies `old` to `target` and notes the new place. On an error only what this copy made is
+/// taken back: a file that appeared there meanwhile is neither written over nor deleted.
+fn copy_over(old: &Path, target: &Path, note_place: &impl Fn(&Path) -> io::Result<()>) -> io::Result<()> {
+    let mut made = Vec::new();
+    let done = copy_tree(old, target, &mut made).and_then(|()| note_place(target));
+    if done.is_err() {
+        // Newest first, so a folder is empty when its turn comes; one that is not stays.
+        for path in made.iter().rev() {
+            let _ = if path.is_dir() { fs::remove_dir(path) } else { fs::remove_file(path) };
+        }
+    }
+    done
+}
+
+/// `made` gets every folder and file created here, in the order they were made.
+fn copy_tree(from: &Path, to: &Path, made: &mut Vec<PathBuf>) -> io::Result<()> {
+    match fs::create_dir(to) {
+        Ok(()) => made.push(to.to_path_buf()),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists && is_plain_folder(to) => {}
+        Err(e) => return Err(e),
+    }
     for item in fs::read_dir(from)? {
         let item = item?;
         let target = to.join(item.file_name());
         if item.file_type()?.is_dir() {
-            copy_tree(&item.path(), &target)?;
+            copy_tree(&item.path(), &target, made)?;
         } else {
-            fs::copy(item.path(), &target)?;
+            copy_new(&item.path(), &target, made)?;
             if !same(&item.path(), &target)? {
                 return Err(io::Error::other(tf!("„{}” nu s-a copiat la fel", target.display())));
             }
         }
     }
     Ok(())
+}
+
+/// A folder, not a link to one that is somewhere else.
+fn is_plain_folder(path: &Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const REPARSE_POINT: u32 = 0x400;
+    fs::symlink_metadata(path).is_ok_and(|m| m.is_dir() && m.file_attributes() & REPARSE_POINT == 0)
+}
+
+/// Like `fs::copy`, but never over a file that is already there. The date of the file is kept.
+/// It is on the disk, not only in memory, when this returns: the original is deleted afterwards.
+fn copy_new(from: &Path, to: &Path, made: &mut Vec<PathBuf>) -> io::Result<()> {
+    let mut input = fs::File::open(from)?;
+    let mut out = match fs::OpenOptions::new().write(true).create_new(true).open(to) {
+        Ok(out) => out,
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            return Err(io::Error::other(tf!("„{}” există deja: alege un folder gol.", to.display())));
+        }
+        Err(e) => return Err(e),
+    };
+    made.push(to.to_path_buf());
+    io::copy(&mut input, &mut out)?;
+    out.set_modified(input.metadata()?.modified()?)?;
+    out.sync_all()
 }
 
 fn same(a: &Path, b: &Path) -> io::Result<bool> {
@@ -340,14 +383,77 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_copy_takes_back_only_what_it_made() {
+        let dir = temp("over");
+        let (old, new) = (dir.join("vechi"), dir.join("nou"));
+        fs::create_dir_all(old.join("sub")).unwrap();
+        fs::write(old.join("seif.dat"), "seif").unwrap();
+        fs::write(old.join("sub/a"), "a").unwrap();
+        // Appeared in the new place after the plan was made.
+        fs::create_dir_all(&new).unwrap();
+        fs::write(new.join("strain.txt"), "al altcuiva").unwrap();
+        assert!(copy_over(&old, &new, &|_| Err(io::Error::other("nu"))).is_err());
+        assert_eq!(fs::read_to_string(new.join("strain.txt")).unwrap(), "al altcuiva");
+        assert!(!new.join("seif.dat").exists() && !new.join("sub").exists());
+
+        // Under a name of ours: not written over, not deleted.
+        fs::write(new.join("seif.dat"), "alt seif").unwrap();
+        assert!(copy_over(&old, &new, &|_| Ok(())).is_err());
+        assert_eq!(fs::read_to_string(new.join("seif.dat")).unwrap(), "alt seif");
+        assert!(old.join("seif.dat").exists() && old.join("sub/a").exists());
+
+        fs::remove_file(new.join("seif.dat")).unwrap();
+        copy_over(&old, &new, &|_| Ok(())).unwrap();
+        let at = |p: &Path| fs::metadata(p).unwrap().modified().unwrap();
+        assert_eq!(at(&old.join("seif.dat")), at(&new.join("seif.dat")));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn a_copy_to_another_drive_is_compared() {
         let dir = temp("copy");
         fs::create_dir_all(dir.join("a/b")).unwrap();
         fs::write(dir.join("a/b/c"), vec![7u8; 600_000]).unwrap();
-        copy_tree(&dir.join("a"), &dir.join("d")).unwrap();
+        copy_tree(&dir.join("a"), &dir.join("d"), &mut Vec::new()).unwrap();
         assert!(same(&dir.join("a/b/c"), &dir.join("d/b/c")).unwrap());
         fs::write(dir.join("d/b/c"), vec![8u8; 600_000]).unwrap();
         assert!(!same(&dir.join("a/b/c"), &dir.join("d/b/c")).unwrap());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A link put in the new place while the data is being copied does not take it elsewhere.
+    #[test]
+    fn a_copy_does_not_go_through_a_link() {
+        let dir = temp("link");
+        let (old, far) = (dir.join("vechi"), dir.join("departe"));
+        fs::create_dir_all(old.join("sub")).unwrap();
+        fs::write(old.join("sub/a"), "a").unwrap();
+        fs::create_dir_all(&far).unwrap();
+        let linked = |inside: bool| {
+            let new = dir.join(if inside { "nou1" } else { "nou2" });
+            let link = if inside { new.join("sub") } else { new.clone() };
+            fs::create_dir_all(link.parent().unwrap()).unwrap();
+            std::os::windows::fs::symlink_dir(&far, &link).unwrap();
+            let refused = copy_over(&old, &new, &|_| Ok(())).is_err();
+            let clean = fs::read_dir(&far).unwrap().next().is_none();
+            // The link was there before: not ours to take away.
+            (refused, clean, fs::symlink_metadata(&link).is_ok())
+        };
+        assert_eq!([linked(true), linked(false)], [(true, true, true); 2], "(refused, nothing beyond the link, link kept)");
+        assert!(old.join("sub/a").exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn trying_a_folder_leaves_every_file_alone() {
+        let dir = temp("proba");
+        let far = dir.join("departe.txt");
+        fs::write(&far, "important").unwrap();
+        std::os::windows::fs::symlink_file(&far, dir.join(format!(".umbra-proba-{}", std::process::id()))).unwrap();
+        assert!(can_write(&dir));
+        assert_eq!(fs::read_to_string(&far).unwrap(), "important");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+        assert!(!can_write(&dir.join("lipsa")));
         fs::remove_dir_all(dir).unwrap();
     }
 }

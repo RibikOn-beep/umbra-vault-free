@@ -179,19 +179,15 @@ pub fn generate_password(
     String::from_utf8(chars).expect("ASCII pool")
 }
 
-/// Generates a random non-guessable username/alias for compartmentalized signups.
+/// Generates a random non-guessable username/alias for compartmentalized signups: 80 bits at
+/// random, short enough (at most 27 characters) for the sites that limit a user name to 30.
 pub fn generate_alias(service_hint: &str) -> String {
-    let tag_bytes = random_array::<3>().unwrap();
-    let clean_hint: String = service_hint
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .take(8)
-        .collect::<String>()
-        .to_ascii_lowercase();
-    if clean_hint.is_empty() {
-        format!("u_{}", hex::encode(tag_bytes))
+    let tag = data_encoding::BASE32_NOPAD.encode(&random_array::<10>().unwrap()).to_ascii_lowercase();
+    let hint = service_hint.chars().filter(char::is_ascii_alphanumeric).take(8).collect::<String>().to_ascii_lowercase();
+    if hint.is_empty() {
+        format!("u_{tag}")
     } else {
-        format!("u_{}_{}", clean_hint, hex::encode(tag_bytes))
+        format!("u_{hint}_{tag}")
     }
 }
 
@@ -211,7 +207,9 @@ mod tests {
         assert_eq!(phrase.split('-').count(), 6);
 
         let alias = generate_alias("GitHub");
-        assert!(alias.starts_with("u_github_"));
+        let tag = alias.strip_prefix("u_github_").unwrap();
+        assert!(tag.len() >= 16 && tag.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()), "{alias}");
+        assert!(alias.len() <= 30, "many sites take no more: {alias}");
     }
 
     #[test]

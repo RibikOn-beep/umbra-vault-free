@@ -5,7 +5,7 @@
 
 use crate::entry_kind::{shown_fields, spec};
 use umbra_lang::show;
-use umbra_crypto::{EntryKind, TotpAlgorithm, UnlockedVault, VaultEntrySecret};
+use umbra_crypto::{EntryKind, TotpAlgorithm, TotpConfig, UnlockedVault, VaultEntrySecret};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 /// A field of a card, an identity document or a Wi-Fi network ("CVV", "123").
@@ -49,10 +49,7 @@ pub fn collect(vault: &UnlockedVault, with_totp: bool) -> Result<Vec<Item>, Stri
             .map_err(|e| tf!("Elementul „{}” nu a putut fi citit: {e}", header.title))?;
         items.push(item_from(&entry, with_totp));
     }
-    items.sort_by(|a, b| {
-        (a.folder.to_lowercase(), a.title.to_lowercase())
-            .cmp(&(b.folder.to_lowercase(), b.title.to_lowercase()))
-    });
+    items.sort_by_cached_key(|item| (item.folder.to_lowercase(), item.title.to_lowercase()));
     Ok(items)
 }
 
@@ -71,27 +68,29 @@ fn item_from(entry: &VaultEntrySecret, with_totp: bool) -> Item {
             .map(|(_, c)| Field { name: show(&c.name).to_owned(), value: c.value.expose().to_owned(), secret: c.is_secret })
             .collect(),
         totp: if with_totp {
-            entry.totp.as_ref().map(|t| {
-                let algorithm = match t.algorithm {
-                    TotpAlgorithm::Sha1 => "SHA1",
-                    TotpAlgorithm::Sha256 => "SHA256",
-                    TotpAlgorithm::Sha512 => "SHA512",
-                };
-                let issuer = if t.issuer.trim().is_empty() { entry.title.as_str() } else { t.issuer.as_str() };
-                format!(
-                    "otpauth://totp/{}:{}?secret={}&issuer={}&digits={}&period={}&algorithm={algorithm}",
-                    percent(issuer),
-                    percent(&entry.username),
-                    t.secret_base32.expose().replace(' ', ""),
-                    percent(issuer),
-                    t.digits,
-                    t.period,
-                )
-            })
+            entry.totp.as_ref().map(|t| totp_address(t, &entry.title, &entry.username))
         } else {
             None
         },
     }
+}
+
+/// The `otpauth://` address of a code: its secret and how it is made.
+pub fn totp_address(code: &TotpConfig, title: &str, username: &str) -> String {
+    let algorithm = match code.algorithm {
+        TotpAlgorithm::Sha1 => "SHA1",
+        TotpAlgorithm::Sha256 => "SHA256",
+        TotpAlgorithm::Sha512 => "SHA512",
+    };
+    let issuer = percent(if code.issuer.trim().is_empty() { title } else { &code.issuer });
+    let secret = Zeroizing::new(code.secret_base32.expose().replace(' ', ""));
+    format!(
+        "otpauth://totp/{issuer}:{}?secret={}&issuer={issuer}&digits={}&period={}&algorithm={algorithm}",
+        percent(username),
+        *Zeroizing::new(percent(&secret)),
+        code.digits,
+        code.period,
+    )
 }
 
 fn percent(text: &str) -> String {
@@ -122,6 +121,13 @@ fn csv_field(text: &str) -> String {
     }
 }
 
+/// A cell that Excel would run as a formula gets a space before it, which every import (Umbra's
+/// too) leaves out. A user name (`+40722…`, `@ana`) only when it could really be one.
+fn csv_text(text: &str, username: bool) -> String {
+    let formula = text.starts_with(['=', '+', '-', '@', '\t', '\r']) && (!username || text.contains('('));
+    csv_field(&Zeroizing::new(if formula { format!(" {text}") } else { text.to_owned() }))
+}
+
 /// Export in the Bitwarden CSV layout, which Bitwarden, Proton Pass and others import.
 pub fn to_csv(items: &[Item]) -> Zeroizing<String> {
     let mut out = Zeroizing::new(String::from(
@@ -133,7 +139,7 @@ pub fn to_csv(items: &[Item]) -> Zeroizing<String> {
         // with its fields in "fields" ("name: value", one per line).
         let kind = match item.kind {
             EntryKind::Login | EntryKind::Wifi => "login",
-            _ => t!("note"),
+            _ => "note",
         };
         let mut fields = Zeroizing::new(String::new());
         for (i, f) in item.fields.iter().enumerate() {
@@ -145,15 +151,16 @@ pub fn to_csv(items: &[Item]) -> Zeroizing<String> {
             fields.push_str(&f.value);
         }
         let line = [
-            csv_field(folder),
+            csv_text(folder, false),
             String::new(),
             kind.into(),
-            csv_field(&title_with_kind(item)),
-            csv_field(&item.notes),
-            csv_field(&fields),
+            csv_text(&title_with_kind(item), false),
+            csv_text(&item.notes, false),
+            csv_text(&fields, false),
             "0".into(),
-            csv_field(&item.url),
-            csv_field(&item.username),
+            csv_text(&item.url, false),
+            csv_text(&item.username, true),
+            // Exactly as it is, whatever it begins with: a changed password opens nothing.
             csv_field(&item.password),
             csv_field(item.totp.as_deref().unwrap_or("")),
         ];
@@ -291,5 +298,60 @@ mod tests {
         }];
         let csv = to_csv(&card);
         assert!(csv.contains(",note,") && csv.contains("\"Număr card: 4111 1111\nCVV: 123\""));
+    }
+
+    #[test]
+    fn a_secret_adds_no_parameter_to_the_address_of_its_code() {
+        let entry = VaultEntrySecret {
+            id: "e".into(),
+            title: "Banca".into(),
+            username: "ana".into(),
+            password: Default::default(),
+            url: String::new(),
+            category: String::new(),
+            notes: Default::default(),
+            totp: Some(umbra_crypto::TotpConfig {
+                secret_base32: umbra_crypto::SecretString::new("ABC&digits=8#x"),
+                issuer: String::new(),
+                digits: 6,
+                period: 30,
+                algorithm: TotpAlgorithm::Sha1,
+            }),
+            custom_fields: Vec::new(),
+            created_at: 0,
+            updated_at: 0,
+            password_history: Vec::new(),
+            kind: EntryKind::Login,
+        };
+        let item = item_from(&entry, true);
+        let address = item.totp.as_deref().unwrap();
+        assert!(address.contains("secret=ABC%26digits%3D8%23x&"), "{address}");
+        assert_eq!(address.matches("&digits=").count(), 1, "{address}");
+    }
+
+    /// SEC-37: a spreadsheet runs a cell that begins like a formula. What may come from others
+    /// (names, notes, addresses) gets a space before it; a password is written exactly.
+    #[test]
+    fn a_csv_cell_is_not_a_formula() {
+        let item = |text: &str, username: &str| {
+            let mut item = sample().remove(0);
+            for field in [&mut item.title, &mut item.url, &mut item.notes, &mut item.folder] {
+                *field = text.into();
+            }
+            item.username = username.into();
+            item.password = "=-@+parola".into();
+            item
+        };
+        for start in ["=", "+", "-", "@"] {
+            let csv = to_csv(&[item(&format!("{start}CMD()"), &format!("{start}X(1)"))]);
+            let row = csv.lines().nth(1).unwrap();
+            let cells: Vec<&str> = row.split(',').collect();
+            for i in [0, 3, 4, 7, 8] {
+                assert!(cells[i].starts_with(&format!(" {start}")), "{i}: {row}");
+            }
+            assert_eq!(cells[9], "=-@+parola");
+        }
+        let csv = to_csv(&[item("Site", "+40722000000"), item("Site", "@ana")]);
+        assert!(csv.contains(",+40722000000,") && csv.contains(",@ana,"), "a user name was changed: {}", *csv);
     }
 }

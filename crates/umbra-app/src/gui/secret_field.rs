@@ -26,10 +26,10 @@ impl Default for SecretText {
 }
 
 impl SecretText {
-    /// A new secret holding `text`.
+    /// A new secret holding `text`, one of the vault's: an entry is never longer than a field.
     pub fn from_str(text: &str) -> Self {
         let mut s = Self::default();
-        s.push_str(text);
+        s.set(text);
         s
     }
 
@@ -46,21 +46,22 @@ impl SecretText {
         self.len == 0
     }
 
-    /// Appends as much of `text` as fits, whole characters only. Returns whether all of it fit.
+    /// Appends `text`, or nothing when it does not fit whole: a secret cut short is lost.
+    #[must_use]
     pub fn push_str(&mut self, text: &str) -> bool {
-        let mut end = text.len().min(CAPACITY - self.len);
-        while !text.is_char_boundary(end) {
-            end -= 1;
+        let end = self.len + text.len();
+        if end > CAPACITY {
+            return false;
         }
-        self.buf[self.len..self.len + end].copy_from_slice(&text.as_bytes()[..end]);
-        self.len += end;
-        end == text.len()
+        self.buf[self.len..end].copy_from_slice(text.as_bytes());
+        self.len = end;
+        true
     }
 
-    /// Replaces the text.
+    /// Replaces the text; one that does not fit leaves the field empty.
     pub fn set(&mut self, text: &str) {
         self.clear();
-        self.push_str(text);
+        let _ = self.push_str(text);
     }
 
     /// Removes the last character.
@@ -105,15 +106,17 @@ impl PartialEq for SecretText {
 }
 
 /// Draws a one-line secret field `width` points wide; returns whether Enter was pressed in it.
-/// `id_salt` must be unique on the page.
+/// `id_salt` must be unique on the page. `name` is what a screen reader says; the text itself is
+/// never given to it.
 pub fn secret_field(
     ui: &mut egui::Ui,
     id_salt: &str,
     text: &mut SecretText,
     width: f32,
     reveal: bool,
+    name: &str,
 ) -> bool {
-    field(ui, id_salt, text, width, reveal, false)
+    field(ui, id_salt, text, width, reveal, false, name)
 }
 
 /// The same field for a secret of several lines, such as a private key: a paste keeps its
@@ -124,8 +127,9 @@ pub fn secret_lines_field(
     text: &mut SecretText,
     width: f32,
     reveal: bool,
+    name: &str,
 ) -> bool {
-    field(ui, id_salt, text, width, reveal, true)
+    field(ui, id_salt, text, width, reveal, true, name)
 }
 
 /// A pasted text as the field takes it: one line, or (`lines`) its lines joined by `\n`.
@@ -162,11 +166,13 @@ fn field(
     width: f32,
     reveal: bool,
     lines: bool,
+    name: &str,
 ) -> bool {
     let id = ui.id().with(("secret_field", id_salt));
     let height = ui.spacing().interact_size.y.max(22.0);
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
     let mut response = ui.interact(rect, id, egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, umbra_lang::show(name).trim_end_matches(':')));
     ui.memory_mut(|m| m.interested_in_focus(id));
     if response.clicked() {
         response.request_focus();
@@ -177,20 +183,21 @@ fn field(
 
     let focused = response.has_focus();
     let mut submitted = false;
+    let refused = id.with("too_long");
     if focused {
-        let mut changed = false;
+        let (mut changed, mut too_long) = (false, false);
         ui.input(|input| {
             for event in &input.events {
                 match event {
                     egui::Event::Text(t) => {
                         if !t.is_empty() && !t.chars().any(char::is_control) {
-                            text.push_str(t);
+                            too_long |= !text.push_str(t);
                             changed = true;
                         }
                     }
                     egui::Event::Paste(t) => {
                         if let Some(mut t) = pasted(t, lines) {
-                            text.push_str(&t);
+                            too_long |= !text.push_str(&t);
                             t.zeroize();
                             changed = true;
                         }
@@ -215,6 +222,10 @@ fn field(
         }
         if changed {
             response.mark_changed();
+            ui.data_mut(|d| d.insert_temp(refused, too_long));
+        }
+        if ui.data(|d| d.get_temp(refused).unwrap_or(false)) {
+            response.show_tooltip_text(tf!("Textul nu a fost adăugat: în câmp încap cel mult {CAPACITY} de octeți."));
         }
     }
 
@@ -257,7 +268,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn text_is_edited_by_whole_characters_and_capped() {
+    fn text_is_edited_by_whole_characters() {
         let mut s = SecretText::default();
         assert!(s.push_str("aș😀"));
         assert_eq!(s.as_str(), "aș😀");
@@ -267,11 +278,6 @@ mod tests {
         assert_eq!(SecretText::from_str("aș"), s);
         s.clear();
         assert!(s.is_empty() && !s.pop());
-
-        let long = "ă".repeat(CAPACITY); // 2 bytes each: only half fits
-        assert!(!s.push_str(&long));
-        assert_eq!(s.as_bytes().len(), CAPACITY);
-        assert!(s.as_str().chars().all(|c| c == 'ă'));
     }
 
     #[test]
@@ -283,5 +289,34 @@ mod tests {
         assert_eq!(first_line(&kept), "-----BEGIN KEY----- … (4 rânduri)");
         assert_eq!(pasted("parolă\n", false).as_deref(), Some("parolă"));
         assert_eq!(pasted("\r\n", true), None);
+    }
+
+    /// An element of the vault holds less than a field, so only a paste can be too long.
+    #[test]
+    fn a_text_too_long_is_refused_whole_and_said() {
+        let mut s = SecretText::from_str("ab");
+        assert!(!s.push_str(&"ă".repeat(CAPACITY / 2)), "cut in silence");
+        assert_eq!(s.as_str(), "ab");
+        assert!(s.push_str(&"x".repeat(CAPACITY - 2)));
+
+        let ctx = egui::Context::default();
+        let mut text = SecretText::from_str("ab");
+        let mut frame = |events: Vec<egui::Event>| {
+            let mut id = None;
+            let input = egui::RawInput { events, ..Default::default() };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let field = ui.id().with(("secret_field", "f"));
+                    ui.memory_mut(|m| m.request_focus(field));
+                    secret_field(ui, "f", &mut text, 200.0, false, "f");
+                    id = Some(field.with("too_long"));
+                });
+            });
+            (text.as_str().len(), ctx.data(|d| d.get_temp::<bool>(id.unwrap())).unwrap_or(false))
+        };
+        frame(vec![]);
+        assert_eq!(frame(vec![egui::Event::Paste("x".repeat(CAPACITY))]), (2, true));
+        assert_eq!(frame(vec![]), (2, true), "the message stays until the next edit");
+        assert_eq!(frame(vec![egui::Event::Text("c".into())]), (3, false));
     }
 }

@@ -34,6 +34,26 @@ fn a_csv_and_an_xml_import_through_the_isolated_importer() {
     assert_eq!(xml.entries[0].username, "bob");
 }
 
+/// The names of the columns are the file's, not words to translate: with Umbra in English the
+/// notes of a Chrome export come too.
+#[test]
+fn the_notes_come_in_both_languages() {
+    use std::io::Write;
+    let request = serde_json::to_vec(&ImportRequest { source: ImportSource::GenericCsv { data: CSV.to_vec() } }).unwrap();
+    for language in ["ro", "en"] {
+        let mut child = std::process::Command::new(importer())
+            .arg(language)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(&request).unwrap();
+        let out = child.wait_with_output().unwrap();
+        let answer: ImportResponse = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(answer.entries[1].notes, "nota", "{language}");
+    }
+}
+
 #[test]
 fn requests_that_are_not_the_protocol_are_refused() {
     for bad in [

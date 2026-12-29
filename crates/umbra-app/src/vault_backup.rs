@@ -240,11 +240,9 @@ pub fn restore(vault: &mut UnlockedVault, copy: &Path) -> Result<(usize, PathBuf
 /// Writes what `from` gives into a new file, reads it back from the disk, compares it, and only
 /// then names it `dest` (replacing what was there). `modified` is the time it carries.
 pub(crate) fn write_checked(from: &mut dyn Read, dest: &Path, modified: Option<SystemTime>) -> io::Result<()> {
-    let name = dest.file_name().unwrap_or_default().to_string_lossy();
-    let tmp = dest.with_file_name(format!(".{name}.nou"));
+    let (tmp, mut file) = unnamed_yet(dest)?;
     let result = (|| {
         let mut hash = Hash::new();
-        let mut file = File::create(&tmp)?;
         let mut buffer = vec![0u8; 256 * 1024];
         loop {
             let n = from.read(&mut buffer)?;
@@ -268,6 +266,34 @@ pub(crate) fn write_checked(from: &mut dyn Read, dest: &Path, modified: Option<S
         let _ = fs::remove_file(&tmp);
     }
     result
+}
+
+/// The file `dest` is written in before it gets its name: always a new one, beside it. Those a
+/// power cut or a stick pulled out left behind for the same `dest` are deleted.
+fn unnamed_yet(dest: &Path) -> io::Result<(PathBuf, File)> {
+    const CUT_OFF: Duration = Duration::from_secs(60 * 60);
+    let name = dest.file_name().unwrap_or_default().to_string_lossy();
+    // The end of a long name: there has to be room for the rest.
+    let skip = name.chars().count().saturating_sub(100);
+    let end = format!(".{}.nou", name.chars().skip(skip).collect::<String>());
+    for item in fs::read_dir(dest.parent().unwrap_or(Path::new("."))).into_iter().flatten().flatten() {
+        let name = item.file_name().to_string_lossy().into_owned();
+        let id = name.strip_suffix(&end).and_then(|n| n.strip_prefix('.'));
+        let ours = id.is_some_and(|id| id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()));
+        let old = || item.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|a| a > CUT_OFF));
+        if ours && old() {
+            let _ = fs::remove_file(item.path());
+        }
+    }
+    loop {
+        let id = umbra_crypto::random_array::<8>().map_err(|e| io::Error::other(e.to_string()))?;
+        let tmp = dest.with_file_name(format!(".{}{end}", hex::encode(id)));
+        match File::create_new(&tmp) {
+            Ok(file) => return Ok((tmp, file)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 struct Hash(sha2::Sha256);
@@ -536,6 +562,35 @@ mod tests {
             hash.add(&data);
             assert_eq!(hash_on_disk(&dir.join("f")).unwrap(), hash.end());
         }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_checked_write_touches_only_its_own_file() {
+        let dir = std::env::temp_dir().join(format!("umbra_checked_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let far = dir.join("departe.txt");
+        fs::write(&far, "important").unwrap();
+        std::os::windows::fs::symlink_file(&far, dir.join(".f.nou")).unwrap();
+        write_checked(&mut &b"date"[..], &dir.join("f"), None).unwrap();
+        assert_eq!(fs::read_to_string(&far).unwrap(), "important", "written through a link");
+        assert_eq!(fs::read(dir.join("f")).unwrap(), b"date");
+        // A name as long as Windows takes has room for the temporary one too.
+        let long = dir.join("n".repeat(255));
+        write_checked(&mut &b"date"[..], &long, None).unwrap();
+        assert_eq!(fs::read(&long).unwrap(), b"date");
+
+        // What an earlier write cut off left behind goes; one still being written stays.
+        let left = |id: &str, hours: u64| {
+            let file = File::create(dir.join(format!(".{id}.f.nou"))).unwrap();
+            file.set_modified(SystemTime::now() - Duration::from_secs(hours * 3600)).unwrap();
+        };
+        left("0123456789abcdef", 2);
+        left("fedcba9876543210", 0);
+        write_checked(&mut &b"alte"[..], &dir.join("f"), None).unwrap();
+        assert_eq!(fs::read(dir.join("f")).unwrap(), b"alte");
+        assert!(!dir.join(".0123456789abcdef.f.nou").exists() && dir.join(".fedcba9876543210.f.nou").exists());
         fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -273,6 +273,7 @@ impl UmbraGuiApp {
     /// One row of the list on the left: the tool's icon and name.
     fn guide_row(&self, ui: &mut egui::Ui, page: &Page, chosen: bool) -> bool {
         let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 29.0), egui::Sense::click());
+        let response = named(response, show(page.title));
         if chosen {
             ui.painter().rect_filled(rect, 6.0, egui::Color32::from_rgb(0, 92, 128));
         } else if response.hovered() {

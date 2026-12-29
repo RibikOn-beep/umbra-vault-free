@@ -9,15 +9,28 @@ pub enum KdfProfile {
     Standard,
     /// 256 MiB RAM, 4 iterations, 4 threads — maximum offline resistance.
     Paranoid,
-    /// Lightweight profile reserved for unit tests and rapid integration checks.
+    /// Fast and weak, for the tests: only they turn on the `test-kdf` feature. In the programs
+    /// it does not exist, so a vault made with it does not open.
+    #[cfg(feature = "test-kdf")]
     TestOnly,
 }
 
 impl KdfProfile {
+    /// The other profile a v1 vault may have been made with: its file does not say which.
+    pub fn other(self) -> Option<Self> {
+        match self {
+            KdfProfile::Standard => Some(KdfProfile::Paranoid),
+            KdfProfile::Paranoid => Some(KdfProfile::Standard),
+            #[cfg(feature = "test-kdf")]
+            KdfProfile::TestOnly => None,
+        }
+    }
+
     pub fn params(self) -> Result<Params, CryptoError> {
         let (m_cost_kib, t_cost, p_cost) = match self {
             KdfProfile::Standard => (64 * 1024, 3, 4),
             KdfProfile::Paranoid => (256 * 1024, 4, 4),
+            #[cfg(feature = "test-kdf")]
             KdfProfile::TestOnly => (4 * 1024, 1, 1),
         };
         Params::new(m_cost_kib, t_cost, p_cost, Some(64))

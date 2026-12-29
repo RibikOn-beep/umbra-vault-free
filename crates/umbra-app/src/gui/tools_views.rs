@@ -263,14 +263,11 @@ impl UmbraGuiApp {
                             GenMode::Alias => {
                                 ui.horizontal(|ui| {
                                     card_label(ui, t!("Pentru site-ul"));
-                                    changed |= ui
-                                        .add(
-                                            egui::TextEdit::singleline(&mut self.gen_alias_hint)
-                                                .hint_text(t!("ex: github (nu e obligatoriu)"))
-                                                .font(egui::TextStyle::Heading)
-                                                .desired_width(320.0),
-                                        )
-                                        .changed();
+                                    let edit = egui::TextEdit::singleline(&mut self.gen_alias_hint)
+                                        .hint_text(t!("ex: github (nu e obligatoriu)"))
+                                        .font(egui::TextStyle::Heading)
+                                        .desired_width(320.0);
+                                    changed |= field(ui, edit, t!("Pentru site-ul")).changed();
                                 });
                             }
                         }

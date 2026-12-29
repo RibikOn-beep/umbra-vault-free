@@ -6,6 +6,8 @@ use super::tools_menu::fit_text;
 use super::*;
 use crate::tools::audit::{age_ro, host_of, Strength};
 use crate::tools::fold;
+use std::cmp::Reverse;
+use std::collections::{BTreeSet, HashSet};
 
 /// Where the search looks: one bit per column.
 pub(super) const IN_TITLE: u8 = 1;
@@ -29,6 +31,93 @@ pub(super) enum SortBy {
     Group,
     Changed,
     Created,
+}
+
+/// What the rows were made from: while it stays the same, so do they.
+#[derive(Clone, PartialEq)]
+struct ShownKey {
+    revision: [u8; 32],
+    q: String,
+    mask: u8,
+    folder: Option<String>,
+    only: Option<String>,
+    sort: SortBy,
+    desc: bool,
+}
+
+/// The rows of the table, filtered and ordered, kept from one frame to the next.
+pub(super) struct Shown {
+    key: ShownKey,
+    rows: std::sync::Arc<Vec<Row>>,
+}
+
+/// The accounts whose notes hold the search, and how many notes could not be read.
+pub(super) struct NoteHits {
+    revision: [u8; 32],
+    q: String,
+    hits: HashSet<String>,
+    unread: usize,
+}
+
+fn search_notes<'a, E>(
+    ids: impl Iterator<Item = &'a str>,
+    q: &str,
+    mut holds: impl FnMut(&str, &str) -> Result<bool, E>,
+) -> (HashSet<String>, usize) {
+    let (mut hits, mut unread) = (HashSet::new(), 0);
+    for id in ids {
+        match holds(id, q) {
+            Ok(true) => {
+                hits.insert(id.to_owned());
+            }
+            Ok(false) => {}
+            Err(_) => unread += 1,
+        }
+    }
+    (hits, unread)
+}
+
+/// What a row is ordered by, worked out once for each.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Rank {
+    Text(String),
+    Strength(u16, String),
+    Time(Reverse<i64>),
+}
+
+/// Whether the triangle in the head points up. A date column begins with the newest, so
+/// there the first click shows the values going down.
+fn arrow_up(by: SortBy, desc: bool) -> bool {
+    let falls_first = matches!(by, SortBy::Changed | SortBy::Created);
+    falls_first == desc
+}
+
+fn sort_rows(rows: Vec<Row>, by: SortBy, desc: bool) -> Vec<Row> {
+    let mut keyed: Vec<((Rank, String), Row)> = rows
+        .into_iter()
+        .map(|r| {
+            let title = r.title.to_lowercase();
+            let rank = match by {
+                SortBy::Title => Rank::Text(title.clone()),
+                SortBy::User => Rank::Text(r.user.to_lowercase()),
+                SortBy::Password => Rank::Strength(r.bits, r.sign_in.clone()),
+                SortBy::Url => Rank::Text(host_of(&r.url)),
+                SortBy::Group => Rank::Text(r.group.to_lowercase()),
+                SortBy::Changed => Rank::Time(Reverse(r.updated)),
+                SortBy::Created => Rank::Time(Reverse(r.created)),
+            };
+            ((rank, title), r)
+        })
+        .collect();
+    // Turned in the comparison, not after it: equal rows keep the order of the vault.
+    keyed.sort_by(|a, b| if desc { b.0.cmp(&a.0) } else { a.0.cmp(&b.0) });
+    keyed.into_iter().map(|(_, r)| r).collect()
+}
+
+/// The accounts sites are entered with, each once, in order.
+fn sign_ins<'a>(all: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let found: BTreeSet<&str> = all.filter(|s| !s.is_empty()).collect();
+    found.into_iter().map(str::to_owned).collect()
 }
 
 struct Row {
@@ -88,73 +177,65 @@ impl UmbraGuiApp {
     pub(super) fn accounts_table(&mut self, ui: &mut egui::Ui) {
         let q = fold(self.search_query.trim());
         let mask = self.search_in;
-        // The notes are encrypted: read only when they are searched, once per search.
-        if mask & IN_NOTES != 0 && !q.is_empty() {
-            let key = format!(
-                "{q}\u{1}{}\u{1}{}",
-                self.vault.as_ref().map_or(0, |v| v.entries().len()),
-                self.vault.as_ref().and_then(|v| v.entries().iter().map(|e| e.updated_at).max()).unwrap_or(0)
-            );
-            if self.note_hits.as_ref().map(|(k, _)| k != &key).unwrap_or(true) {
-                let mut hits = std::collections::HashSet::new();
-                if let Some(vault) = self.vault.as_ref() {
-                    for e in vault.entries() {
-                        if let Ok(secret) = vault.read_entry(&e.id) {
-                            if fold(secret.notes.expose()).contains(&q) {
-                                hits.insert(e.id.clone());
-                            }
-                        }
-                    }
-                }
-                self.note_hits = Some((key, hits));
-            }
-        }
         let Some(vault) = self.vault.as_ref() else { return };
-        let note_hits = self.note_hits.as_ref().map(|(_, h)| h);
-        let folder = self.selected_folder.clone();
-        let found = |on: u8, text: &str| mask & on != 0 && fold(text).contains(&q);
+        // Changes with every save, so nothing kept below outlives what it was made from.
+        let revision = vault.revision();
+        // The notes are encrypted: read only when they are searched, once per search.
+        let in_notes = mask & IN_NOTES != 0 && !q.is_empty();
+        if in_notes && !self.note_hits.as_ref().is_some_and(|n| n.revision == revision && n.q == q) {
+            let ids = vault.entries().iter().map(|e| e.id.as_str());
+            let (hits, unread) = search_notes(ids, &q, |id, q| vault.read_entry(id).map(|s| fold(s.notes.expose()).contains(q)));
+            self.note_hits = Some(NoteHits { revision, q: q.clone(), hits, unread });
+        }
+        let note_hits = self.note_hits.as_ref().filter(|_| in_notes);
+        let unread = note_hits.map_or(0, |n| n.unread);
         let only = self.only_sign_in.clone();
-        let mut rows: Vec<Row> = vault
-            .entries()
-            .iter()
-            .filter(|e| {
-                folder.as_ref().map(|f| e.category.eq_ignore_ascii_case(f)).unwrap_or(true)
-                    && only.as_ref().map(|s| *s == e.sign_in).unwrap_or(true)
-                    && (q.is_empty()
-                        || found(IN_TITLE, &e.title)
-                        || found(IN_USER, &e.username)
-                        || found(IN_USER, &e.sign_in)
-                        || found(IN_URL, &e.url)
-                        || found(IN_GROUP, &e.category)
-                        || (mask & IN_NOTES != 0 && note_hits.is_some_and(|h| h.contains(&e.id))))
-            })
-            .map(|e| Row {
-                id: e.id.clone(),
-                title: e.title.clone(),
-                user: e.username.clone(),
-                url: e.url.clone(),
-                group: e.category.clone(),
-                bits: e.estimated_entropy_bits,
-                updated: e.updated_at,
-                created: e.created_at,
-                kind: e.kind,
-                sign_in: e.sign_in.clone(),
-            })
-            .collect();
-        let low = |s: &str| s.to_lowercase();
-        rows.sort_by(|a, b| {
-            let order = match self.vault_sort {
-                SortBy::Title => low(&a.title).cmp(&low(&b.title)),
-                SortBy::User => low(&a.user).cmp(&low(&b.user)),
-                SortBy::Password => a.bits.cmp(&b.bits).then_with(|| a.sign_in.cmp(&b.sign_in)),
-                SortBy::Url => host_of(&a.url).cmp(&host_of(&b.url)),
-                SortBy::Group => low(&a.group).cmp(&low(&b.group)),
-                SortBy::Changed => b.updated.cmp(&a.updated),
-                SortBy::Created => b.created.cmp(&a.created),
-            }
-            .then_with(|| low(&a.title).cmp(&low(&b.title)));
-            if self.vault_sort_desc { order.reverse() } else { order }
-        });
+        let key = ShownKey {
+            revision,
+            q: q.clone(),
+            mask,
+            folder: self.selected_folder.clone(),
+            only: only.clone(),
+            sort: self.vault_sort,
+            desc: self.vault_sort_desc,
+        };
+        if !self.shown.as_ref().is_some_and(|s| s.key == key) {
+            let found = |on: u8, text: &str| mask & on != 0 && fold(text).contains(&q);
+            let rows: Vec<Row> = vault
+                .entries()
+                .iter()
+                .filter(|e| {
+                    key.folder.as_ref().map(|f| e.category.eq_ignore_ascii_case(f)).unwrap_or(true)
+                        && only.as_ref().map(|s| *s == e.sign_in).unwrap_or(true)
+                        && (q.is_empty()
+                            || found(IN_TITLE, &e.title)
+                            || found(IN_USER, &e.username)
+                            || found(IN_USER, &e.sign_in)
+                            || found(IN_URL, &e.url)
+                            || found(IN_GROUP, &e.category)
+                            || note_hits.is_some_and(|n| n.hits.contains(&e.id)))
+                })
+                .map(|e| Row {
+                    id: e.id.clone(),
+                    title: e.title.clone(),
+                    user: e.username.clone(),
+                    url: e.url.clone(),
+                    group: e.category.clone(),
+                    bits: e.estimated_entropy_bits,
+                    updated: e.updated_at,
+                    created: e.created_at,
+                    kind: e.kind,
+                    sign_in: e.sign_in.clone(),
+                })
+                .collect();
+            let rows = std::sync::Arc::new(sort_rows(rows, key.sort, key.desc));
+            self.shown = Some(Shown { key, rows });
+        }
+        let Some(rows) = self.shown.as_ref().map(|s| s.rows.clone()) else { return };
+        if unread > 0 {
+            ui.label(egui::RichText::new(tf!("Note necitite: {unread}. Rezultatele pot fi incomplete.")).color(THEME_WARN));
+            ui.add_space(4.0);
+        }
         let now = Utc::now().timestamp();
         if !q.is_empty() || only.is_some() {
             let n = rows.len();
@@ -189,18 +270,19 @@ impl UmbraGuiApp {
                 .interact(cell, ui.id().with(("acc_head", i)), egui::Sense::click())
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text(t!("Clic: ordonează după coloana asta (încă un clic: invers)"));
+            let resp = named(resp, show(name));
             let on = self.vault_sort == *by;
             let color = if on || resp.hovered() { THEME_CYAN } else { egui::Color32::from_rgb(150, 165, 185) };
             let galley = ui.painter().layout_no_wrap(show(name).to_owned(), egui::FontId::proportional(14.0), color);
             let text_w = galley.size().x;
             ui.painter().galley(egui::pos2(cell.left() + PAD, cell.center().y - galley.size().y / 2.0), galley, color);
             if on {
-                // A small triangle: up for A to Z, down for the other way.
+                // A small triangle: up when the values grow downwards in the table.
                 let c = egui::pos2(cell.left() + PAD + text_w + 10.0, cell.center().y);
-                let pts = if self.vault_sort_desc {
-                    vec![c + egui::vec2(-4.0, -2.5), c + egui::vec2(4.0, -2.5), c + egui::vec2(0.0, 3.0)]
-                } else {
+                let pts = if arrow_up(*by, self.vault_sort_desc) {
                     vec![c + egui::vec2(-4.0, 2.5), c + egui::vec2(4.0, 2.5), c + egui::vec2(0.0, -3.0)]
+                } else {
+                    vec![c + egui::vec2(-4.0, -2.5), c + egui::vec2(4.0, -2.5), c + egui::vec2(0.0, 3.0)]
                 };
                 ui.painter().add(egui::Shape::convex_polygon(pts, THEME_CYAN, egui::Stroke::NONE));
             }
@@ -236,6 +318,7 @@ impl UmbraGuiApp {
                 for n in range {
                     let row = &rows[n];
                     let (rect, row_resp) = ui.allocate_exact_size(egui::vec2(width, ROW), egui::Sense::click());
+                    let row_resp = named(row_resp, &row.title);
                     let is_sel = selected.as_deref() == Some(row.id.as_str());
                     let fill = if is_sel {
                         egui::Color32::from_rgb(0, 60, 74)
@@ -277,6 +360,7 @@ impl UmbraGuiApp {
                                 .interact(hit, ui.id().with(("acc_cell", n, i)), egui::Sense::click())
                                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                                 .on_hover_text(hint);
+                            let resp = named(resp, hint);
                             let color = if resp.hovered() { THEME_CYAN } else { plain };
                             if resp.hovered() {
                                 painter.rect_filled(hit, 5.0, egui::Color32::from_rgba_unmultiplied(0, 229, 255, 28));
@@ -341,10 +425,12 @@ impl UmbraGuiApp {
                                         egui::pos2(at.x - 4.0, cell.top() + 4.0),
                                         egui::vec2(galley.size().x + 22.0, ROW - 8.0),
                                     );
+                                    let hint = tf!("Clic: copiază parola (putere: {})", strength.label());
                                     let resp = ui
                                         .interact(hit, ui.id().with(("acc_cell", n, i)), egui::Sense::click())
                                         .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                        .on_hover_text(tf!("Clic: copiază parola (putere: {})", strength.label()));
+                                        .on_hover_text(&hint);
+                                    let resp = named(resp, &hint);
                                     if resp.hovered() {
                                         painter.rect_filled(hit, 5.0, egui::Color32::from_rgba_unmultiplied(0, 229, 255, 28));
                                     }
@@ -436,13 +522,7 @@ impl UmbraGuiApp {
             Some(s) => format!("{label} · {s}"),
         };
         // The accounts the vault's sites are entered with: nothing to choose when there is none.
-        let mut with: Vec<String> = Vec::new();
-        for e in self.vault.as_ref().map(|v| v.entries()).unwrap_or_default() {
-            if !e.sign_in.is_empty() && !with.contains(&e.sign_in) {
-                with.push(e.sign_in.clone());
-            }
-        }
-        with.sort();
+        let with = sign_ins(self.vault.as_ref().map(|v| v.entries()).unwrap_or_default().iter().map(|e| e.sign_in.as_str()));
         let button = egui::Button::new(format!("{label}      "));
         let menu = egui::menu::menu_custom_button(ui, button, |ui| {
             ui.set_min_width(170.0);
@@ -479,7 +559,66 @@ impl UmbraGuiApp {
 
 #[cfg(test)]
 mod tests {
-    use super::fold;
+    use super::*;
+
+    fn row(title: &str, updated: i64) -> Row {
+        Row {
+            id: title.into(),
+            title: title.into(),
+            user: String::new(),
+            url: String::new(),
+            group: String::new(),
+            bits: 0,
+            updated,
+            created: 0,
+            kind: EntryKind::default(),
+            sign_in: String::new(),
+        }
+    }
+
+    fn titles(rows: Vec<Row>) -> Vec<String> {
+        rows.into_iter().map(|r| r.title).collect()
+    }
+
+    #[test]
+    fn rows_are_ordered_by_the_column_then_by_title() {
+        let all = || vec![row("banca", 5), row("Zori", 9), row("aer", 5)];
+        assert_eq!(titles(sort_rows(all(), SortBy::Title, false)), ["aer", "banca", "Zori"]);
+        assert_eq!(titles(sort_rows(all(), SortBy::Title, true)), ["Zori", "banca", "aer"]);
+        assert_eq!(titles(sort_rows(all(), SortBy::Changed, false)), ["Zori", "aer", "banca"]);
+    }
+
+    /// Up when the values grow from the first row to the last, whatever the column.
+    #[test]
+    fn the_arrow_says_how_the_values_go() {
+        let all = || {
+            let mut rows = vec![row("a", 5), row("b", 9)];
+            rows[1] = Row { user: "z".into(), url: "https://z.ro".into(), group: "z".into(), bits: 90, created: 9, ..row("b", 9) };
+            rows
+        };
+        for (by, name, _, _) in COLUMNS {
+            for desc in [false, true] {
+                let grow = titles(sort_rows(all(), by, desc)) == ["a", "b"];
+                assert_eq!(arrow_up(by, desc), grow, "{name} {desc}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_note_that_cannot_be_read_is_counted() {
+        let (hits, unread) = search_notes(["a", "b", "c"].into_iter(), "x", |id, _| match id {
+            "a" => Ok(true),
+            "b" => Err(()),
+            _ => Ok(false),
+        });
+        assert_eq!((hits.len(), hits.contains("a"), unread), (1, true, 1));
+    }
+
+    #[test]
+    fn each_sign_in_is_listed_once() {
+        let all = ["Google", "", "Apple", "Google"];
+        assert_eq!(sign_ins(all.into_iter()), ["Apple", "Google"]);
+    }
 
     #[test]
     fn search_ignores_case_and_diacritics() {

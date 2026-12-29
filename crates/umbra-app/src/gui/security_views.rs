@@ -189,13 +189,14 @@ fn danger_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
 }
 
 /// An on/off switch, cyan when on.
-pub(super) fn switch(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
+pub(super) fn switch(ui: &mut egui::Ui, on: &mut bool, name: &str) -> egui::Response {
     let size = egui::vec2(50.0, 26.0);
     let (rect, mut response) = ui.allocate_exact_size(size, egui::Sense::click());
     if response.clicked() {
         *on = !*on;
         response.mark_changed();
     }
+    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, *on, name));
     let t = ui.ctx().animate_bool_responsive(response.id, *on);
     let fill = if *on {
         egui::Color32::from_rgb(0, 110, 130)
@@ -416,10 +417,10 @@ impl UmbraGuiApp {
                 self.secure_entry_warning(ui);
                 let width = ui.available_width();
                 card_label(ui, t!("Parola de acum"));
-                secret_field(ui, "mp_current", &mut self.mp_current, width, false);
+                secret_field(ui, "mp_current", &mut self.mp_current, width, false, t!("Parola de acum"));
                 ui.add_space(8.0);
                 card_label(ui, t!("Parola nouă"));
-                secret_field(ui, "mp_new", &mut self.mp_new, width, false);
+                secret_field(ui, "mp_new", &mut self.mp_new, width, false, t!("Parola nouă"));
                 if !self.mp_new.is_empty() {
                     let bits = f64::from(umbra_crypto::estimate_password_entropy_bits(self.mp_new.as_str()));
                     let strength = Strength::of(bits);
@@ -436,7 +437,7 @@ impl UmbraGuiApp {
                 }
                 ui.add_space(8.0);
                 card_label(ui, t!("Parola nouă, încă o dată"));
-                secret_field(ui, "mp_confirm", &mut self.mp_confirm, width, false);
+                secret_field(ui, "mp_confirm", &mut self.mp_confirm, width, false, t!("Parola nouă, încă o dată"));
                 ui.add_space(14.0);
                 change = big_button(ui, t!("Schimbă parola"), true).clicked();
             });
@@ -567,7 +568,7 @@ impl UmbraGuiApp {
                         note(ui, t!("Seiful e rescris în formatul nou, cu o cheie nouă; originalul se copiază alături și rămâne până îl ștergi. Seiful-momeală se păstrează. Introdu parola principală din nou:"));
                         if !self.secure_entry_active() {
                             self.secure_entry_warning(ui);
-                            secret_field(ui, "migrate_password", &mut self.migrate_password, 320.0, false);
+                            secret_field(ui, "migrate_password", &mut self.migrate_password, 320.0, false, t!("Parolă principală:"));
                         }
                         ui.add_enabled(
                             self.tpm2_available,
@@ -639,7 +640,7 @@ impl UmbraGuiApp {
                             note(ui, t!("Introdu parola principală din nou (o verifică cipul):"));
                             if !self.secure_entry_active() {
                                 self.secure_entry_warning(ui);
-                                secret_field(ui, "prepare_password", &mut self.prepare_password, 320.0, false);
+                                secret_field(ui, "prepare_password", &mut self.prepare_password, 320.0, false, t!("Parolă principală:"));
                             }
                             ui.add_space(6.0);
                             ui.horizontal(|ui| {
@@ -870,7 +871,7 @@ impl UmbraGuiApp {
                 card_frame().show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
-                        changed = switch(ui, on).changed();
+                        changed = switch(ui, on, title).changed();
                         ui.add_space(10.0);
                         ui.vertical(|ui| {
                             ui.label(egui::RichText::new(title).size(16.0).strong());
@@ -943,6 +944,7 @@ impl UmbraGuiApp {
             });
             ui.add_space(8.0);
             self.data_card(ui);
+            self.coffee_card(ui);
         });
         if let Some(english) = language {
             self.set_language(english);

@@ -4,6 +4,13 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# The fast key derivation of the tests. Only under [dev-dependencies], never in a program.
+test-kdf = []
+
+[dev-dependencies]
+umbra-crypto = { path = ".", features = ["test-kdf"] }
+
 [dependencies]
 umbra-lang = { path = "../umbra-lang" }
 argon2.workspace = true

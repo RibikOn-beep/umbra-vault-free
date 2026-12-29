@@ -67,7 +67,11 @@ impl UmbraGuiApp {
                 ui.painter().galley(pos, galley, color);
             }
         }
-        response
+        if label.is_empty() {
+            response
+        } else {
+            named(response, label)
+        }
     }
 
     /// A ribbon button with its tooltip.
@@ -82,9 +86,13 @@ impl UmbraGuiApp {
         self.ribbon_button(ui, icon, label, selected, true).on_hover_text(tip)
     }
 
-    /// A small button with only an icon, for the head of the folder list and the corner of the
-    /// menu bar.
-    pub(super) fn small_icon_button(&self, ui: &mut egui::Ui, icon: Icon, enabled: bool) -> egui::Response {
+    /// A ribbon button with only its icon; `name` is what a screen reader says.
+    fn icon_button(&self, ui: &mut egui::Ui, icon: Icon, name: &str, tip: &str, selected: bool) -> egui::Response {
+        named(self.tool_button(ui, icon, "", tip, selected), name)
+    }
+
+    /// A small button with only an icon, for the head of the folder list.
+    pub(super) fn small_icon_button(&self, ui: &mut egui::Ui, icon: Icon, tip: &str, enabled: bool) -> egui::Response {
         let sense = if enabled { egui::Sense::click() } else { egui::Sense::hover() };
         let (rect, response) = ui.allocate_exact_size(egui::vec2(26.0, 24.0), sense);
         if ui.is_rect_visible(rect) {
@@ -101,7 +109,7 @@ impl UmbraGuiApp {
                 egui::Image::new(texture).tint(tint).paint_at(ui, rect.shrink2(egui::vec2(4.0, 3.0)));
             }
         }
-        response
+        named(response, tip).on_hover_text(tip)
     }
 
     /// "Dosar nou" from the head of the folder list: the name is asked in the message bar.
@@ -287,24 +295,24 @@ impl UmbraGuiApp {
         ui.horizontal(|ui| self.search_line(ui, go_to));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if self
-                .tool_button(ui, Icon::Exit, "", t!("Ieșire (blochează, golește clipboardul și închide)"), false)
+                .icon_button(ui, Icon::Exit, t!("Ieșire"), t!("Ieșire (blochează, golește clipboardul și închide)"), false)
                 .clicked()
             {
                 self.lock_request = Some(true);
                 ui.ctx().request_repaint();
             }
-            if self.tool_button(ui, Icon::Lock, "", t!("Blocare"), false).clicked() {
+            if self.icon_button(ui, Icon::Lock, t!("Blocare"), t!("Blocare"), false).clicked() {
                 self.lock_request = Some(false);
                 ui.ctx().request_repaint();
             }
             let open = self.active_tab == NavTab::Settings;
             if self
-                .tool_button(ui, Icon::Settings, "", t!("Setări: ecranul securizat, capturile, blocarea automată, clipboardul"), open)
+                .icon_button(ui, Icon::Settings, t!("Setări"), t!("Setări: ecranul securizat, capturile, blocarea automată, clipboardul"), open)
                 .clicked()
             {
                 *go_to = Some(if open { NavTab::Vault } else { NavTab::Settings });
             }
-            if self.tool_button(ui, Icon::Info, "", t!("Info: ce face fiecare unealtă și cum se folosește"), false).clicked() {
+            if self.icon_button(ui, Icon::Info, "Info", t!("Info: ce face fiecare unealtă și cum se folosește"), false).clicked() {
                 self.open_guide();
             }
         });
@@ -313,16 +321,12 @@ impl UmbraGuiApp {
     fn search_line(&mut self, ui: &mut egui::Ui, go_to: &mut Option<NavTab>) {
         ui.label(t!("Căutare"));
         let width = (ui.available_width() - RIGHT_END - 28.0 - FILTER_BUTTON).clamp(120.0, 320.0);
-        let response = ui.add(
-            egui::TextEdit::singleline(&mut self.search_query)
-                .hint_text(t!("Caută…"))
-                .desired_width(width),
-        );
+        let response = field(ui, egui::TextEdit::singleline(&mut self.search_query).hint_text(t!("Caută…")).desired_width(width), t!("Căutare"));
         if response.changed() && self.active_tab != NavTab::Vault {
             *go_to = Some(NavTab::Vault);
         }
         if !self.search_query.is_empty() {
-            let clear = ui.add_sized([22.0, 22.0], egui::Button::new("")).on_hover_text(t!("Golește căutarea"));
+            let clear = named(ui.add_sized([22.0, 22.0], egui::Button::new("")), t!("Golește căutarea")).on_hover_text(t!("Golește căutarea"));
             let (c, stroke) = (clear.rect.center(), egui::Stroke::new(1.8_f32, egui::Color32::WHITE));
             ui.painter().line_segment([c + egui::vec2(-4.0, -4.0), c + egui::vec2(4.0, 4.0)], stroke);
             ui.painter().line_segment([c + egui::vec2(4.0, -4.0), c + egui::vec2(-4.0, 4.0)], stroke);
@@ -385,12 +389,12 @@ impl UmbraGuiApp {
                         )).color(egui::Color32::YELLOW));
                     }
                     ui.label(t!("Parola principală, din nou:"));
-                    secret_field(ui, "output_password", &mut job.password, 300.0, false);
+                    secret_field(ui, "output_password", &mut job.password, 300.0, false, t!("Parola principală, din nou:"));
                     if kind == OutputKind::Kdbx {
                         ui.label(t!("Parola nouă a fișierului KeePass:"));
-                        secret_field(ui, "output_new_password", &mut job.new_password, 300.0, false);
+                        secret_field(ui, "output_new_password", &mut job.new_password, 300.0, false, t!("Parola nouă a fișierului KeePass:"));
                         ui.label(t!("Parola nouă, încă o dată:"));
-                        secret_field(ui, "output_new_password_again", &mut job.new_password_again, 300.0, false);
+                        secret_field(ui, "output_new_password_again", &mut job.new_password_again, 300.0, false, t!("Parola nouă, încă o dată:"));
                     }
                 }
                 if let Some(error) = &job.error {

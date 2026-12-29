@@ -71,12 +71,18 @@ pub fn copy_secret_to_clipboard(secret: &str) -> Result<u32, WinError> {
             ] {
                 let name_w = wide_z(fmt_name);
                 let fmt_id = RegisterClipboardFormatW(name_w.as_ptr());
-                if fmt_id != 0 {
-                    let zero_dword = 0u32.to_le_bytes();
-                    let _ = set_global_bytes(fmt_id, &zero_dword);
+                r = match fmt_id {
+                    0 => Err(last_error("RegisterClipboardFormatW")),
+                    _ => set_global_bytes(fmt_id, &0u32.to_le_bytes()),
+                };
+                if r.is_err() {
+                    break;
                 }
             }
-            r = set_global_bytes(CF_UNICODETEXT as u32, bytes_view);
+            // Without them the text would stay in Win+V or go to the cloud: it is not copied.
+            if r.is_ok() {
+                r = set_global_bytes(CF_UNICODETEXT as u32, bytes_view);
+            }
         }
         if r.is_ok() && IsClipboardFormatAvailable(CF_UNICODETEXT as u32) == 0 {
             r = Err(last_error("IsClipboardFormatAvailable"));
@@ -87,6 +93,7 @@ pub fn copy_secret_to_clipboard(secret: &str) -> Result<u32, WinError> {
 
     utf16.zeroize();
     res?;
+    // Read after closing: the closing itself changes the number (Windows adds its own formats).
     Ok(unsafe { GetClipboardSequenceNumber() })
 }
 

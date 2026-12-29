@@ -90,11 +90,31 @@ pub fn age_ro(days: i64) -> String {
     }
 }
 
-/// The site's name from an address: "https://www.alcibiade.ro/x" → "alcibiade.ro".
+/// An address cut at its scheme: "https://a.ro/x" → ("https", "a.ro/x"). A "://" further along
+/// ("a.ro/?to=https://b.ro") belongs to a link inside the address, not to the address.
+pub fn split_scheme(url: &str) -> (Option<&str>, &str) {
+    match url.split_once("://") {
+        Some((scheme, rest))
+            if !scheme.is_empty() && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')) =>
+        {
+            (Some(scheme), rest)
+        }
+        _ => (None, url),
+    }
+}
+
+/// The site's name from an address, as a browser reads it: "https://www.alcibiade.ro/x" →
+/// "alcibiade.ro". What stands before the last "@" is a user name ("https://bank.ro:443@evil.com"
+/// opens evil.com), and "\" counts as "/".
 pub fn host_of(url: &str) -> String {
     let url = url.trim().to_lowercase();
-    let rest = url.split_once("://").map(|(_, r)| r).unwrap_or(&url);
-    let host = rest.split(['/', '?', '#', ':']).next().unwrap_or("");
+    let (scheme, rest) = split_scheme(&url);
+    let place = rest.split(['/', '\\', '?', '#']).next().unwrap_or("");
+    let place = match place.rsplit_once('@') {
+        Some((_, after)) if scheme.is_some() => after,
+        _ => place,
+    };
+    let host = place.split(':').next().unwrap_or("");
     host.strip_prefix("www.").unwrap_or(host).to_owned()
 }
 

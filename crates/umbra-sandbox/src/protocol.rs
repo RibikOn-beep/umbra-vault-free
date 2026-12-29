@@ -4,6 +4,7 @@
 //! Both sides refuse anything that does not match these types exactly, and Umbra checks every
 //! answer against the limits below before a single entry reaches the vault.
 
+use crate::otp::Totp;
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
@@ -19,7 +20,7 @@ const MAX_SHORT_FIELD_CHARS: usize = 4_096;
 const MAX_URL_CHARS: usize = 16_384;
 const MAX_PASSWORD_CHARS: usize = 65_536;
 const MAX_NOTES_CHARS: usize = 1_048_576;
-const MAX_TOTP_CHARS: usize = 1_024;
+const MAX_FIELDS: usize = 1_000;
 
 /// Exit code of the importer for an error it understood; its message is for the user.
 pub const EXIT_HANDLED_ERROR: i32 = 4;
@@ -64,6 +65,17 @@ pub struct ImportRequest {
     pub source: ImportSource,
 }
 
+/// A field the person added to an element.
+#[derive(Debug, Clone, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+#[serde(deny_unknown_fields)]
+pub struct ImportedField {
+    pub name: String,
+    pub value: String,
+    /// Shown hidden, like a password.
+    #[zeroize(skip)]
+    pub secret: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 #[serde(deny_unknown_fields)]
 pub struct ImportedRecord {
@@ -73,7 +85,8 @@ pub struct ImportedRecord {
     pub url: String,
     pub category: String,
     pub notes: String,
-    pub totp_secret: Option<String>,
+    pub totp: Option<Totp>,
+    pub fields: Vec<ImportedField>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
@@ -81,6 +94,10 @@ pub struct ImportedRecord {
 pub struct ImportResponse {
     pub entries: Vec<ImportedRecord>,
     pub warnings: Vec<String>,
+    /// Something in the file did not come (attached files, rows without data that can be kept):
+    /// the file is not to be destroyed.
+    #[zeroize(skip)]
+    pub left_behind: bool,
 }
 
 impl ImportResponse {
@@ -115,13 +132,18 @@ impl ImportResponse {
                     ));
                 }
             }
-            if let Some(secret) = &entry.totp_secret {
-                let base32 = secret
-                    .chars()
-                    .all(|c| c.is_ascii_uppercase() || ('2'..='7').contains(&c) || c == '=');
-                if secret.is_empty() || secret.len() > MAX_TOTP_CHARS || !base32 {
-                    return Err(tf!("elementul {} are un cod 2FA nevalid", index + 1));
-                }
+            let bad = |f: &ImportedField| {
+                f.name.is_empty()
+                    || f.name.chars().count() > MAX_SHORT_FIELD_CHARS
+                    || f.value.chars().count() > MAX_NOTES_CHARS
+                    || f.name.contains('\0')
+                    || f.value.contains('\0')
+            };
+            if entry.fields.len() > MAX_FIELDS || entry.fields.iter().any(bad) {
+                return Err(tf!("elementul {} are câmpuri proprii nevalide", index + 1));
+            }
+            if entry.totp.as_ref().is_some_and(|code| code.check().is_err()) {
+                return Err(tf!("elementul {} are un cod 2FA nevalid", index + 1));
             }
         }
         Ok(())
@@ -174,7 +196,8 @@ mod tests {
             url: "https://bank.example".into(),
             category: "Finance".into(),
             notes: String::new(),
-            totp_secret: Some("JBSWY3DPEHPK3PXP".into()),
+            totp: Some(crate::otp::parse("JBSWY3DPEHPK3PXP").unwrap().0),
+            fields: vec![ImportedField { name: "PIN".into(), value: "1234".into(), secret: true }],
         }
     }
 
@@ -206,7 +229,7 @@ mod tests {
         assert!(serde_json::from_slice::<ImportRequest>(extra).is_err());
         let old = br#"{"source":{"kind":"ChromiumBrowser","browser":"chrome","profile":null}}"#;
         assert!(serde_json::from_slice::<ImportRequest>(old).is_err());
-        let answer = br#"{"entries":[],"warnings":[],"extra":1}"#;
+        let answer = br#"{"entries":[],"warnings":[],"left_behind":false,"extra":1}"#;
         assert!(serde_json::from_slice::<ImportResponse>(answer).is_err());
     }
 
@@ -215,25 +238,34 @@ mod tests {
         let ok = ImportResponse {
             entries: vec![record()],
             warnings: vec![],
+            left_behind: false,
         };
         assert!(ok.check().is_ok());
 
         let mut long = record();
         long.title = "x".repeat(MAX_SHORT_FIELD_CHARS + 1);
-        let bad = ImportResponse { entries: vec![long], warnings: vec![] };
+        let bad = ImportResponse { entries: vec![long], warnings: vec![], left_behind: false };
         assert!(bad.check().is_err());
 
         let mut nul = record();
         nul.username = "a\0b".into();
-        assert!(ImportResponse { entries: vec![nul], warnings: vec![] }.check().is_err());
+        assert!(ImportResponse { entries: vec![nul], warnings: vec![], left_behind: false }.check().is_err());
 
-        let mut totp = record();
-        totp.totp_secret = Some("not base32!".into());
-        assert!(ImportResponse { entries: vec![totp], warnings: vec![] }.check().is_err());
+        let mut field = record();
+        field.fields[0].name.clear();
+        assert!(ImportResponse { entries: vec![field], warnings: vec![], left_behind: false }.check().is_err());
+
+        let spoiled: [fn(&mut Totp); 3] = [|c| c.secret = "not base32!".into(), |c| c.period = 31_536_000, |c| c.digits = 12];
+        for spoil in spoiled {
+            let mut totp = record();
+            spoil(totp.totp.as_mut().unwrap());
+            assert!(ImportResponse { entries: vec![totp], warnings: vec![], left_behind: false }.check().is_err());
+        }
 
         let many = ImportResponse {
             entries: vec![record(); MAX_ENTRIES + 1],
             warnings: vec![],
+            left_behind: false,
         };
         assert!(many.check().is_err());
     }

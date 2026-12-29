@@ -19,6 +19,9 @@ pub enum CryptoError {
     #[error("{}", t!("Seiful e plin: nu mai are loc pentru elemente noi"))]
     ContainerFull,
 
+    #[error("{}", tf!("Elementul „{title}” e prea mare: are {size} octeți, iar într-un element încap {max}. Nu s-a salvat nimic."))]
+    EntryTooLarge { title: String, size: usize, max: usize },
+
     #[error("Serialization error: {0}")]
     Serialization(String),
 

@@ -31,9 +31,9 @@
 
 use crate::aead::{open_block, seal_block, BLOCK_SIZE};
 use crate::container::{
-    create_temp_sibling_file, fingerprint_file, init_slot_in_buffer, lock_vault, open_container,
-    read_index_chain, replace_file, slot_range, write_full_file_verified, OpenedBy,
-    UnlockCredentials, UnlockedVault, INDEX_CHUNK_HEADER, MIN_CONTAINER_BLOCKS,
+    create_temp_sibling_file, fingerprint_file, init_slot_in_buffer, lock_vault, move_new_file,
+    open_container, read_index_chain, replace_file, slot_range, write_full_file_verified,
+    write_new_file_verified, OpenedBy, UnlockCredentials, UnlockedVault, INDEX_CHUNK_HEADER, MIN_CONTAINER_BLOCKS,
 };
 use crate::vault_lock::VaultLock;
 use crate::error::CryptoError;
@@ -176,6 +176,7 @@ fn profile_id(profile: KdfProfile) -> u8 {
     match profile {
         KdfProfile::Standard => 1,
         KdfProfile::Paranoid => 2,
+        #[cfg(feature = "test-kdf")]
         KdfProfile::TestOnly => 0xFE,
     }
 }
@@ -184,6 +185,7 @@ fn profile_from_id(id: u8) -> Option<KdfProfile> {
     match id {
         1 => Some(KdfProfile::Standard),
         2 => Some(KdfProfile::Paranoid),
+        #[cfg(feature = "test-kdf")]
         0xFE => Some(KdfProfile::TestOnly),
         _ => None,
     }
@@ -771,12 +773,25 @@ fn init_v2_hidden(
     })
 }
 
+/// A vault without a password is open to whoever has the file: none is made here. Only a v1 vault
+/// that already has none keeps it when it is migrated.
+fn not_empty(password: &[u8]) -> Result<(), CryptoError> {
+    if password.is_empty() {
+        return Err(CryptoError::InvalidFormat("the new password is empty".into()));
+    }
+    Ok(())
+}
+
 /// Creates a new v2 container and returns its three recovery codes (shown once, never stored).
 pub fn create_container_v2(opts: CreateV2Options<'_>) -> Result<RecoveryKit, CryptoError> {
     if opts.total_blocks < MIN_CONTAINER_BLOCKS {
         return Err(CryptoError::InvalidFormat(format!(
             "container must have at least {MIN_CONTAINER_BLOCKS} blocks"
         )));
+    }
+    not_empty(opts.auth.password)?;
+    if let Some(ref decoy) = opts.decoy_creds {
+        not_empty(decoy.password)?;
     }
     let mut blob = vec![0u8; opts.total_blocks as usize * BLOCK_SIZE];
     fill_random(&mut blob)?;
@@ -810,7 +825,7 @@ pub fn create_container_v2(opts: CreateV2Options<'_>) -> Result<RecoveryKit, Cry
         auth: Some((&hidden.auth, opts.auth.keyfile_hash, opts.hardware)),
         recovery: Some(&hidden.recovery.r),
     };
-    write_full_file_verified(opts.path, &blob, Some(&|p: &Path| verify_file(p, &expect)))?;
+    write_new_file_verified(opts.path, &blob, Some(&|p: &Path| verify_file(p, &expect)))?;
     blob.iter_mut().for_each(|b| *b = 0);
     Ok(hidden.recovery.kit)
 }
@@ -1036,6 +1051,7 @@ impl UnlockedVault {
         profile: KdfProfile,
         hardware: Option<&dyn HardwareSealer>,
     ) -> Result<(), CryptoError> {
+        not_empty(auth.password)?;
         self.change_keys(Some(fresh_auth(auth, profile, hardware)), false)
             .map(|_| ())
     }
@@ -1125,9 +1141,7 @@ impl UnlockedVault {
                 "the password can be changed here only for the main v2 vault".into(),
             ));
         }
-        if new.password.is_empty() {
-            return Err(CryptoError::InvalidFormat("the new password is empty".into()));
-        }
+        not_empty(new.password)?;
         let profile = {
             let mut file = File::open(&self.path)?;
             let block0 = read_block(&mut file, 0)?;
@@ -1281,6 +1295,7 @@ impl UnlockedVault {
         profile: KdfProfile,
         hardware: Option<&dyn HardwareSealer>,
     ) -> Result<RecoveryKit, CryptoError> {
+        not_empty(auth.password)?;
         self.change_keys(Some(fresh_auth(auth, profile, hardware)), true)?
             .ok_or_else(|| CryptoError::InvalidFormat("no recovery kit produced".into()))
     }
@@ -1373,8 +1388,9 @@ fn fresh_auth<'a>(
 ///   keeps protecting the new file.
 /// - The decoy region and decoy salt are copied unchanged, so a decoy vault keeps working.
 /// - The new file is built in a temporary sibling of `dest`, fully verified (slot A, slot R,
-///   index, entry count), and only then renamed over `dest`. If anything fails or the process is
-///   interrupted, `src` is untouched and `dest` is not created or replaced.
+///   index, entry count), and only then renamed to `dest`. If anything fails or the process is
+///   interrupted, `src` is untouched and `dest` is not created or replaced. A `dest` other than
+///   `src` must not exist.
 pub fn migrate_v1_to_v2(
     src: &Path,
     v1_creds: &UnlockCredentials<'_>,
@@ -1447,8 +1463,8 @@ pub fn migrate_v1_to_v2(
             ));
         }
         drop(reopened);
-        replace_file(&tmp_path, dest)?;
-        Ok::<(), CryptoError>(())
+        // Over the vault it was made from, or a new file: never over another one.
+        if src == dest { replace_file(&tmp_path, dest) } else { move_new_file(&tmp_path, dest) }
     })();
     blob.iter_mut().for_each(|b| *b = 0);
     if let Err(error) = result {

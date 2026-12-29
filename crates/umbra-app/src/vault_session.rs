@@ -3,14 +3,15 @@ use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use umbra_crypto::{
-    combine_shares, create_container, hash_keyfile, open_container, random_array,
+    combine_shares, create_container, entry_fits, hash_keyfile, open_container, random_array,
     read_container_identifier, split_secret, CreateContainerOptions, CryptoError, KdfProfile,
-    RecoveryShare, SecretString, SlotKind, TotpConfig, UnlockCredentials, UnlockedVault,
+    CustomField, EntryKind, RecoveryShare, SecretString, SlotKind, TotpConfig, UnlockCredentials, UnlockedVault,
     VaultEntrySecret, DEFAULT_CONTAINER_BLOCKS,
 };
+use umbra_crypto::model::{ATTACHMENT_FIELD, SIGN_IN_FIELD};
 use umbra_sandbox::protocol::{
     ImportRequest, ImportResponse, ImportSource, EXIT_FIREFOX_PASSWORD, EXIT_HANDLED_ERROR,
     FIREFOX_PASSWORD_WRONG, MAX_FILE_BYTES,
@@ -49,9 +50,15 @@ pub fn load_tpm_secret_if_bound(
     vault_path: &Path,
     keyfile_hash: Option<&[u8; 32]>,
 ) -> Result<Option<Zeroizing<[u8; 32]>>, String> {
+    const MAX_SIDECAR: u64 = 64 * 1024;
     let sidecar_path = hwbind_path_for(vault_path);
-    let text = match fs::read_to_string(&sidecar_path) {
-        Ok(text) => text,
+    let mut text = String::new();
+    let read = fs::File::open(&sidecar_path).and_then(|f| f.take(MAX_SIDECAR + 1).read_to_string(&mut text));
+    match read {
+        Ok(n) if n as u64 > MAX_SIDECAR => {
+            return Err(format!("TPM companion error: {} is too large", sidecar_path.display()))
+        }
+        Ok(_) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => {
             return Err(format!(
@@ -59,48 +66,40 @@ pub fn load_tpm_secret_if_bound(
                 sidecar_path.display()
             ))
         }
-    };
+    }
     let sidecar: HardwareBindSidecar = serde_json::from_str(&text).map_err(|e| {
         format!(
             "TPM companion error: invalid {}: {e}",
             sidecar_path.display()
         )
     })?;
+    // Everything the file says is checked before the TPM is asked anything.
+    let binding = match sidecar.version {
+        // Version 0 companions are accepted for existing vaults. New companions always carry a
+        // salt-derived identifier and an authenticated binding tag.
+        0 if sidecar.vault_id_hex.is_none() && sidecar.binding_tag_hex.is_none() => None,
+        0 => return Err("TPM companion error: incomplete vault binding metadata".into()),
+        1 => {
+            let part = |hex: &Option<String>, label: &str| {
+                decode_fixed_hex::<32>(hex.as_deref(), label).map_err(|e| format!("TPM companion error: {e}"))
+            };
+            Some((part(&sidecar.vault_id_hex, "vault identifier")?, part(&sidecar.binding_tag_hex, "binding tag")?))
+        }
+        version => return Err(format!("TPM companion error: unsupported version {version}")),
+    };
     let sealed = hex::decode(&sidecar.sealed_secret_hex)
         .map_err(|e| format!("TPM companion error: invalid sealed secret encoding: {e}"))?;
     let secret = umbra_win::unseal_secret_with_tpm(&sidecar.tpm_key_name, &sealed)
         .map_err(|e| format!("TPM error while opening the companion key: {e}"))?;
 
-    match sidecar.version {
-        0 => {
-            if sidecar.vault_id_hex.is_some() || sidecar.binding_tag_hex.is_some() {
-                return Err("TPM companion error: incomplete vault binding metadata".into());
-            }
-            // Version 0 companions are accepted for existing vaults. New companions
-            // always carry a salt-derived identifier and an authenticated binding tag.
+    if let Some((vault_id, binding_tag)) = binding {
+        let actual_id = read_container_identifier(vault_path, Some(&secret), keyfile_hash)
+            .map_err(|e| format!("TPM companion error: cannot identify the bound vault: {e}"))?;
+        if actual_id != vault_id {
+            return Err("TPM companion error: this companion or the selected key file does not match this vault".into());
         }
-        1 => {
-            let vault_id =
-                decode_fixed_hex::<32>(sidecar.vault_id_hex.as_deref(), "vault identifier")
-                    .map_err(|e| format!("TPM companion error: {e}"))?;
-            let binding_tag =
-                decode_fixed_hex::<32>(sidecar.binding_tag_hex.as_deref(), "binding tag")
-                    .map_err(|e| format!("TPM companion error: {e}"))?;
-            let actual_id = read_container_identifier(vault_path, Some(&secret), keyfile_hash)
-                .map_err(|e| {
-                    format!("TPM companion error: cannot identify the bound vault: {e}")
-                })?;
-            if actual_id != vault_id {
-                return Err("TPM companion error: this companion or the selected key file does not match this vault".into());
-            }
-            verify_binding_tag(&secret, &sidecar.tpm_key_name, &vault_id, &binding_tag)
-                .map_err(|e| format!("TPM companion error: {e}"))?;
-        }
-        version => {
-            return Err(format!(
-                "TPM companion error: unsupported version {version}"
-            ))
-        }
+        verify_binding_tag(&secret, &sidecar.tpm_key_name, &vault_id, &binding_tag)
+            .map_err(|e| format!("TPM companion error: {e}"))?;
     }
     Ok(Some(secret))
 }
@@ -410,16 +409,12 @@ pub(crate) fn open_with_profiles(
     };
     match open_container(path, &credentials(profile)) {
         Ok(vault) => Ok(vault),
-        Err(CryptoError::DecryptionFailed) if profile != KdfProfile::TestOnly => {
-            // The profile is not stored in the zero-header file. Try the other supported
-            // profile so a user can unlock without remembering this creation-time setting.
-            let alternate = match profile {
-                KdfProfile::Standard => KdfProfile::Paranoid,
-                KdfProfile::Paranoid => KdfProfile::Standard,
-                KdfProfile::TestOnly => unreachable!(),
-            };
-            open_container(path, &credentials(alternate))
-        }
+        // The profile is not stored in the zero-header file. Try the other supported
+        // profile so a user can unlock without remembering this creation-time setting.
+        Err(CryptoError::DecryptionFailed) => match profile.other() {
+            Some(other) => open_container(path, &credentials(other)),
+            None => Err(CryptoError::DecryptionFailed),
+        },
         Err(error) => Err(error),
     }
 }
@@ -530,9 +525,15 @@ impl From<String> for ImportError {
 /// and sends the bytes.
 pub fn read_import_file(path: &Path) -> Result<Zeroizing<Vec<u8>>, String> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let size = fs::metadata(path)
-        .map_err(|e| tf!("{name} nu poate fi citit: {e}"))?
-        .len();
+    let cannot = |e: std::io::Error| tf!("{name} nu poate fi citit: {e}");
+    let file = fs::File::open(path).map_err(cannot)?;
+    let mut size = file.metadata().map_err(cannot)?.len();
+    let mut data = Zeroizing::new(Vec::new());
+    if size <= MAX_FILE_BYTES as u64 {
+        data.reserve_exact(size as usize + 1);
+        // The file may have grown since.
+        size = file.take(MAX_FILE_BYTES as u64 + 1).read_to_end(&mut data).map_err(cannot)? as u64;
+    }
     if size > MAX_FILE_BYTES as u64 {
         return Err(tf!(
             "{name} are {} MB; se importă fișiere de cel mult {} MB",
@@ -540,9 +541,7 @@ pub fn read_import_file(path: &Path) -> Result<Zeroizing<Vec<u8>>, String> {
             MAX_FILE_BYTES / (1024 * 1024)
         ));
     }
-    fs::read(path)
-        .map(Zeroizing::new)
-        .map_err(|e| tf!("{name} nu poate fi citit: {e}"))
+    Ok(data)
 }
 
 /// A Firefox profile that has saved logins.
@@ -601,6 +600,131 @@ pub struct ImportOutcome {
     pub warnings: Vec<String>,
 }
 
+/// How many bytes of a long text go in each element that continues it.
+const PART_BYTES: usize = 3_000;
+
+/// The entry made from what the importer sent. A field whose name means something to Umbra (an
+/// attached file; "Intru cu", when there is a password) gets another name.
+fn imported_entry(rec: &umbra_sandbox::protocol::ImportedRecord, now: i64) -> Result<VaultEntrySecret, String> {
+    let bare = rec.password.is_empty() && rec.username.is_empty() && rec.url.is_empty() && rec.totp.is_none();
+    let custom_fields = rec
+        .fields
+        .iter()
+        .map(|f| {
+            let taken = f.name.starts_with(ATTACHMENT_FIELD) || (f.name == SIGN_IN_FIELD && !rec.password.is_empty());
+            CustomField {
+                name: if taken { format!("Import: {}", f.name) } else { f.name.clone() },
+                value: SecretString::new(f.value.as_str()),
+                is_secret: f.secret,
+            }
+        })
+        .collect();
+    Ok(VaultEntrySecret {
+        id: import_id(now)?,
+        title: rec.title.clone(),
+        username: rec.username.clone(),
+        password: SecretString::new(rec.password.as_str()),
+        url: rec.url.clone(),
+        category: rec.category.clone(),
+        notes: SecretString::new(rec.notes.as_str()),
+        totp: rec.totp.as_ref().map(|code| code_config(code, &rec.title)),
+        custom_fields,
+        created_at: now,
+        updated_at: now,
+        password_history: Vec::new(),
+        kind: if bare { EntryKind::Note } else { EntryKind::Login },
+    })
+}
+
+fn import_id(now: i64) -> Result<String, String> {
+    Ok(format!("imp_{now}_{}", hex::encode(random_array::<16>().map_err(|e| e.to_string())?)))
+}
+
+/// An entry as elements that fit in the vault, one block each: what does not fit in the first
+/// goes on in notes with the same name and a number. Usually only the entry itself.
+fn in_parts(mut entry: VaultEntrySecret, now: i64) -> Result<Vec<VaultEntrySecret>, String> {
+    if entry_fits(&entry) {
+        return Ok(vec![entry]);
+    }
+    let start = |text: &str, chars: usize| text.chars().take(chars).collect::<String>();
+    let name = start(&entry.title, 80);
+    let mut text = Zeroizing::new(String::new());
+    let moved = |label: &str, value: &str, text: &mut String| {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&format!("{label}: {value}"));
+    };
+    if !entry.notes.is_empty() {
+        text.push_str(entry.notes.expose());
+        entry.notes = SecretString::new(&tf!("Textul continuă în „{name} (2)”."));
+    }
+    if !entry_fits(&entry) {
+        for field in std::mem::take(&mut entry.custom_fields) {
+            moved(&field.name, field.value.expose(), &mut text);
+        }
+    }
+    if !entry_fits(&entry) && !entry.url.is_empty() {
+        moved(t!("Adresă"), &std::mem::take(&mut entry.url), &mut text);
+    }
+    if !entry_fits(&entry) && !entry.username.is_empty() {
+        moved(t!("Utilizator"), &std::mem::take(&mut entry.username), &mut text);
+    }
+    if !entry_fits(&entry) {
+        moved(t!("Parolă"), entry.password.expose(), &mut text);
+        entry.password = SecretString::default();
+    }
+    if !entry_fits(&entry) {
+        moved(t!("Titlu"), &entry.title, &mut text);
+        moved(t!("Dosar"), &entry.category, &mut text);
+        entry.title = name.clone();
+        entry.category = start(&entry.category, 80);
+    }
+    let folder = start(&entry.category, 200);
+    let mut parts = vec![entry];
+    let mut rest = text.as_str();
+    while !rest.is_empty() {
+        let mut end = rest.len().min(PART_BYTES);
+        while !rest.is_char_boundary(end) {
+            end -= 1;
+        }
+        // At the end of a line when there is one in the second half.
+        if end < rest.len() {
+            end = rest[..end].rfind('\n').map(|i| i + 1).filter(|i| *i > PART_BYTES / 2).unwrap_or(end);
+        }
+        parts.push(VaultEntrySecret {
+            id: import_id(now)?,
+            title: format!("{name} ({})", parts.len() + 1),
+            username: String::new(),
+            password: SecretString::default(),
+            url: String::new(),
+            category: folder.clone(),
+            notes: SecretString::new(&rest[..end]),
+            totp: None,
+            custom_fields: Vec::new(),
+            created_at: now,
+            updated_at: now,
+            password_history: Vec::new(),
+            kind: EntryKind::Note,
+        });
+        rest = &rest[end..];
+    }
+    Ok(parts)
+}
+
+/// Whether the vault already has all that `new` brings: the same login (`login_key`), the same
+/// notes, fields and code when it has any and, without an address or a password to know it by,
+/// the same name.
+fn already_has(old: &VaultEntrySecret, new: &VaultEntrySecret) -> bool {
+    let known = !new.url.trim().is_empty() && !new.password.is_empty();
+    let field = |f: &CustomField| old.custom_fields.iter().any(|o| o.name == f.name && o.value.expose() == f.value.expose());
+    let code = |e: &VaultEntrySecret| e.totp.as_ref().map(|t| t.secret_base32.expose().to_owned()).map(Zeroizing::new);
+    (known || old.title.trim().eq_ignore_ascii_case(new.title.trim()))
+        && (new.notes.is_empty() || old.notes.expose() == new.notes.expose())
+        && new.custom_fields.iter().all(field)
+        && (new.totp.is_none() || code(old) == code(new))
+}
+
 /// Runs the importer in its sandbox and returns its checked answer. Touches no vault, so it can
 /// run on its own thread while the window keeps drawing.
 pub fn fetch_import(source: ImportSource) -> Result<ImportResponse, ImportError> {
@@ -640,74 +764,82 @@ fn login_key(url: &str, username: &str, tag: [u8; 16]) -> (String, String, [u8; 
     (tidy(url), tidy(username), tag)
 }
 
-/// Adds the importer's answer to the vault in one save. Logins the vault already holds, and
+/// A code read by `umbra_sandbox::otp`, as the vault keeps it.
+pub(crate) fn code_config(code: &umbra_sandbox::otp::Totp, issuer: &str) -> TotpConfig {
+    use umbra_crypto::TotpAlgorithm;
+    use umbra_sandbox::otp::Algorithm;
+    TotpConfig {
+        secret_base32: SecretString::new(code.secret.as_str()),
+        issuer: issuer.to_owned(),
+        digits: code.digits,
+        period: code.period,
+        algorithm: match code.algorithm {
+            Algorithm::Sha1 => TotpAlgorithm::Sha1,
+            Algorithm::Sha256 => TotpAlgorithm::Sha256,
+            Algorithm::Sha512 => TotpAlgorithm::Sha512,
+        },
+    }
+}
+
+/// Adds the importer's answer to the vault in one save. What the vault already holds whole, and
 /// repeats inside the answer, are skipped, so importing the same source twice adds nothing.
 pub fn apply_import(
     vault: &mut UnlockedVault,
     resp: &ImportResponse,
 ) -> Result<ImportOutcome, ImportError> {
-    let mut known: std::collections::HashSet<_> = vault
-        .entries()
-        .iter()
-        .map(|e| login_key(&e.url, &e.username, e.reuse_tag))
-        .collect();
-    let fresh: Vec<_> = resp
-        .entries
-        .iter()
-        .filter(|rec| {
-            known.insert(login_key(&rec.url, &rec.username, vault.password_tag(&rec.password)))
-        })
-        .collect();
-    let already_there = resp.entries.len() - fresh.len();
-
-    let room = vault.free_entry_capacity();
-    if fresh.len() > room {
-        return Err(ImportError::Other(tf!(
-            "seiful nu are destul loc: importul are {} elemente noi, iar în seif mai încap aproximativ {room}. Nu s-a importat nimic.",
-            fresh.len()
-        )));
+    /// Where an element with the same login is: in the vault, or among those to be added.
+    enum Place {
+        Vault(String),
+        Batch(usize),
+    }
+    let mut known: std::collections::HashMap<_, Vec<Place>> = std::collections::HashMap::new();
+    for e in vault.entries() {
+        known.entry(login_key(&e.url, &e.username, e.reuse_tag)).or_default().push(Place::Vault(e.id.clone()));
     }
 
     let now = Utc::now().timestamp();
-    let mut batch = Vec::with_capacity(fresh.len());
-    for rec in &fresh {
-        let id = format!(
-            "imp_{}_{}",
-            now,
-            hex::encode(random_array::<8>().map_err(|e| e.to_string())?)
-        );
-        let totp = rec.totp_secret.as_ref().map(|sec| TotpConfig {
-            secret_base32: SecretString::new(sec.as_str()),
-            issuer: rec.title.clone(),
-            digits: 6,
-            period: 30,
-            algorithm: Default::default(),
-        });
-
-        batch.push(VaultEntrySecret {
-            id,
-            title: rec.title.clone(),
-            username: rec.username.clone(),
-            password: SecretString::new(rec.password.as_str()),
-            url: rec.url.clone(),
-            category: rec.category.clone(),
-            notes: SecretString::new(rec.notes.as_str()),
-            totp,
-            custom_fields: Vec::new(),
-            created_at: now,
-            updated_at: now,
-            password_history: Vec::new(),
-            kind: Default::default(),
-        });
+    let mut batch: Vec<VaultEntrySecret> = Vec::with_capacity(resp.entries.len());
+    let (mut added, mut already_there, mut split) = (0usize, 0usize, Vec::new());
+    for rec in &resp.entries {
+        let parts = in_parts(imported_entry(rec, now)?, now)?;
+        let first = &parts[0];
+        let places = known.entry(login_key(&first.url, &first.username, vault.password_tag(first.password.expose()))).or_default();
+        let mut there = false;
+        for place in places.iter() {
+            there |= match place {
+                Place::Vault(id) => already_has(&vault.read_entry(id).map_err(|e| e.to_string())?, first),
+                Place::Batch(at) => already_has(&batch[*at], first),
+            };
+        }
+        if there {
+            already_there += 1;
+            continue;
+        }
+        added += 1;
+        places.push(Place::Batch(batch.len()));
+        if parts.len() > 1 {
+            split.push(first.title.chars().take(60).collect::<String>());
+        }
+        batch.extend(parts);
     }
-    let added = batch.len();
+
+    let room = vault.free_entry_capacity();
+    if batch.len() > room {
+        return Err(ImportError::Other(tf!(
+            "seiful nu are destul loc: importul are {} elemente noi, iar în seif mai încap aproximativ {room}. Nu s-a importat nimic.",
+            batch.len()
+        )));
+    }
     vault.batch_upsert_entries(batch).map_err(|e| e.to_string())?;
 
-    Ok(ImportOutcome {
-        added,
-        already_there,
-        warnings: resp.warnings.clone(),
-    })
+    let mut warnings = resp.warnings.clone();
+    if !split.is_empty() {
+        const NAMED: usize = 10;
+        let more = if split.len() > NAMED { ", …" } else { "" };
+        let names = split[..split.len().min(NAMED)].join(", ");
+        warnings.push(tf!("textul era prea lung pentru un singur element la: {names}{more}. Continuă în elemente cu același nume și un număr."));
+    }
+    Ok(ImportOutcome { added, already_there, warnings })
 }
 
 #[cfg(test)]
@@ -741,7 +873,8 @@ mod tests {
             url: url.into(),
             category: "Firefox Import".into(),
             notes: String::new(),
-            totp_secret: None,
+            totp: None,
+            fields: Vec::new(),
         }
     }
 
@@ -760,6 +893,7 @@ mod tests {
                 login("HTTPS://A.RO/", " Ana", "p1"),
             ],
             warnings: Vec::new(),
+            left_behind: false,
         };
 
         let first = apply_import(&mut vault, &answer()).unwrap();
@@ -768,13 +902,96 @@ mod tests {
         assert_eq!((second.added, second.already_there), (0, 3));
         assert_eq!(vault.entries().len(), 2);
 
-        let changed = ImportResponse {
-            entries: vec![login("https://a.ro", "ana", "p1-nou")],
-            warnings: Vec::new(),
-        };
+        let mut with_code = login("https://a.ro", "ana", "p1-nou");
+        let address = "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&digits=8&period=60&algorithm=SHA256";
+        with_code.totp = Some(umbra_sandbox::otp::parse(address).unwrap().0);
+        let changed = ImportResponse { entries: vec![with_code], warnings: Vec::new(), left_behind: false };
         assert_eq!(apply_import(&mut vault, &changed).unwrap().added, 1);
+        let id = vault.entries().iter().find(|e| e.has_totp).unwrap().id.clone();
+        let entry = vault.read_entry(&id).unwrap();
+        let code = entry.totp.as_ref().unwrap();
+        assert_eq!((code.digits, code.period, code.algorithm), (8, 60, umbra_crypto::TotpAlgorithm::Sha256));
         drop(vault);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn import_into_new(label: &str, entries: Vec<umbra_sandbox::protocol::ImportedRecord>) -> Result<Vec<VaultEntrySecret>, String> {
+        let (path, dir) = test_vault_path(label);
+        initialize_vault(test_init_params(&path)).unwrap();
+        let mut vault = unlock_vault(&path, b"test master password", None, KdfProfile::TestOnly, None).unwrap();
+        let answer = ImportResponse { entries, warnings: Vec::new(), left_behind: false };
+        let done = apply_import(&mut vault, &answer).map_err(|e| e.to_string());
+        let ids: Vec<String> = vault.entries().iter().map(|e| e.id.clone()).collect();
+        let all = ids.iter().map(|id| vault.read_entry(id).unwrap()).collect();
+        if done.is_ok() {
+            assert_eq!(apply_import(&mut vault, &answer).unwrap().added, 0, "imported twice");
+        }
+        drop(vault);
+        fs::remove_dir_all(dir).unwrap();
+        done.map(|_| all)
+    }
+
+    /// A text longer than an element holds goes on in other elements; nothing is lost, and the
+    /// rest of the import goes on.
+    #[test]
+    fn a_long_note_does_not_stop_the_import() {
+        let text: String = (0..1500).map(|i| format!("rândul {i}\n")).collect();
+        let mut long = login("https://a.ro", "ana", "p1");
+        long.notes = text.clone();
+        let mut all = import_into_new("long_note", vec![long, login("https://b.ro", "dan", "p2")]).unwrap();
+        assert!(all.iter().any(|e| e.url == "https://b.ro"));
+        assert!(all.iter().any(|e| e.url == "https://a.ro" && e.password.expose() == "p1"));
+        all.retain(|e| e.url.is_empty());
+        all.sort_by_key(|e| e.title.rsplit_once('(').unwrap().1.trim_end_matches(')').parse::<u32>().unwrap());
+        let joined: String = all.iter().map(|e| e.notes.expose()).collect();
+        assert!(joined == text, "{} of {}", joined.len(), text.len());
+    }
+
+    /// Two elements are the same only when nothing of the second would be lost.
+    #[test]
+    fn elements_that_look_alike_are_not_lost() {
+        let named = |title: &str, url: &str, notes: &str, password: &str| {
+            let mut record = login(url, "admin", password);
+            record.title = title.into();
+            record.notes = notes.into();
+            record
+        };
+        let all = import_into_new(
+            "look_alike",
+            vec![
+                named("Router", "", "", "admin"),
+                named("NAS", "", "", "admin"),
+                named("Nota unu", "", "text unu", ""),
+                named("Nota doi", "", "text doi", ""),
+                named("Site", "https://a.ro", "", "p"),
+                named("Site", "https://a.ro", "întrebarea secretă", "p"),
+                named("Site", "https://a.ro/", "", "p"),
+            ],
+        )
+        .unwrap();
+        let mut titles: Vec<_> = all.iter().map(|e| e.title.as_str()).collect();
+        titles.sort();
+        assert_eq!(titles, ["NAS", "Nota doi", "Nota unu", "Router", "Site", "Site"]);
+    }
+
+    /// Everything of an element that is too long in every place still comes, in parts.
+    #[test]
+    fn an_element_too_long_in_every_place_comes_in_parts() {
+        let long = |c: &str, n: usize| c.repeat(n);
+        let mut record = login(&long("u", 5000), &long("ă", 3000), &long("p", 6000));
+        record.title = long("t", 4000);
+        record.category = long("c", 4000);
+        record.notes = long("n", 9000);
+        record.fields = vec![
+            umbra_sandbox::protocol::ImportedField { name: "PIN".into(), value: long("7", 5000), secret: true },
+            umbra_sandbox::protocol::ImportedField { name: format!("{ATTACHMENT_FIELD}x"), value: "v".into(), secret: false },
+        ];
+        let all = import_into_new("too_long", vec![record]).unwrap();
+        let text: String = all.iter().map(|e| format!("{}{}{}{}", e.title, e.username, e.url, e.notes.expose())).collect();
+        for (c, n) in [("u", 5000), ("ă", 3000), ("p", 6000), ("t", 4000), ("c", 4000), ("n", 9000), ("7", 5000)] {
+            assert!(text.matches(c).count() >= n, "{c}: {}", text.matches(c).count());
+        }
+        assert!(all.iter().all(|e| e.custom_fields.iter().all(|f| !f.name.starts_with(ATTACHMENT_FIELD))));
     }
 
     #[test]
@@ -897,5 +1114,28 @@ mod tests {
         assert!(verify_binding_tag(&secret, "UmbraVault_TPM_test", &vault_id, &tag).is_ok());
         assert!(verify_binding_tag(&secret, "UmbraVault_TPM_test", &[0x38u8; 32], &tag).is_err());
         assert!(verify_binding_tag(&secret, "UmbraVault_TPM_other", &vault_id, &tag).is_err());
+    }
+
+    /// SEC-54: a companion file is checked before the TPM is asked anything.
+    #[test]
+    fn a_companion_file_is_checked_before_the_tpm() {
+        let dir = std::env::temp_dir().join(format!("umbra_insotitor_{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let vault = dir.join("seif.dat");
+        let try_with = |text: &str| {
+            fs::write(hwbind_path_for(&vault), text).unwrap();
+            load_tpm_secret_if_bound(&vault, None).unwrap_err()
+        };
+        let side = |version: u32, ids: &str| format!(r#"{{"version":{version},"tpm_key_name":"nu-exista","sealed_secret_hex":"00"{ids}}}"#);
+        let said = [
+            try_with(&side(7, "")),
+            try_with(&side(1, "")),
+            try_with(&side(1, r#","vault_id_hex":"00","binding_tag_hex":"00""#)),
+            try_with(&" ".repeat(1 << 20)),
+        ];
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(said[0].contains("unsupported version 7"), "{said:?}");
+        assert!(said[1].contains("vault identifier") && said[2].contains("vault identifier"), "{said:?}");
+        assert!(said[3].contains("too large"), "{said:?}");
     }
 }

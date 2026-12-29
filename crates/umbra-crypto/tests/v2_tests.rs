@@ -1116,3 +1116,81 @@ fn same_key_tells_the_decoy_from_the_hidden_vault() {
     drop((hidden, decoy, decoy_again));
     fs::remove_dir_all(dir).unwrap();
 }
+
+/// Another program can put a file at the chosen place after the window looked there.
+#[test]
+fn a_new_vault_never_replaces_a_file() {
+    let dir = test_dir("no_replace");
+    let there = dir.join("seif.umbra");
+    fs::write(&there, "seiful altcuiva").unwrap();
+    let is_taken = |r: Result<(), CryptoError>| matches!(r, Err(CryptoError::Io(e)) if e.kind() == std::io::ErrorKind::AlreadyExists);
+    let kept = || fs::read(&there).unwrap() == b"seiful altcuiva";
+
+    let v2 = create_container_v2(CreateV2Options {
+        path: &there,
+        total_blocks: BLOCKS,
+        auth: auth(b"p"),
+        profile: KdfProfile::TestOnly,
+        hardware: None,
+        decoy_creds: None,
+    });
+    let v2 = (is_taken(v2.map(|_| ())), kept());
+
+    fs::write(&there, "seiful altcuiva").unwrap();
+    let v1 = create_container(CreateContainerOptions {
+        path: &there,
+        total_blocks: BLOCKS,
+        hidden_creds: v1_creds(),
+        decoy_creds: None,
+    });
+    let v1 = (is_taken(v1), kept());
+
+    // Migration into another file.
+    fs::write(&there, "seiful altcuiva").unwrap();
+    let old = dir.join("vechi.bin");
+    create_v1_with_decoy(&old);
+    let moved = migrate_v1_to_v2(&old, &v1_creds(), &there, &auth(b"p"), KdfProfile::TestOnly, None);
+    let moved = (is_taken(moved.map(|_| ())), kept());
+
+    assert_eq!([v2, v1, moved], [(true, true); 3], "(refused, file kept) for: new v2, new v1, migration");
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 2, "no temporary files may remain");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// SEC-05: no way to give a vault an empty password.
+#[test]
+fn an_empty_password_is_refused_everywhere() {
+    let dir = test_dir("empty_password");
+    let path = dir.join("v.dat");
+    let mut accepted = Vec::new();
+    let made = |path: &Path, password: &'static [u8], decoy: Option<UnlockCredentials<'static>>| {
+        create_container_v2(CreateV2Options {
+            path,
+            total_blocks: BLOCKS,
+            auth: auth(password),
+            profile: KdfProfile::TestOnly,
+            hardware: None,
+            decoy_creds: decoy,
+        })
+        .is_ok()
+    };
+    if made(&dir.join("new.dat"), b"", None) {
+        accepted.push("new vault");
+    }
+    let no_decoy = UnlockCredentials { password: b"", ..decoy_creds() };
+    if made(&dir.join("decoy.dat"), b"parola", Some(no_decoy)) {
+        accepted.push("decoy");
+    }
+    let kit = create(&path, b"parola", None);
+    let mut v = open_with_recovery(&path, &pick(&kit, 0, 1)).unwrap();
+    if v.reset_authentication(&auth(b""), KdfProfile::TestOnly, None).is_ok() {
+        accepted.push("reset");
+    }
+    if v.complete_recovery(&auth(b""), KdfProfile::TestOnly, None).is_ok() {
+        accepted.push("recovery");
+    }
+    drop(v);
+    assert!(accepted.is_empty(), "accepted: {accepted:?}");
+    assert!(open_container_v2(&path, &auth(b"parola"), None).is_ok(), "a refusal changes nothing");
+    fs::remove_dir_all(dir).unwrap();
+}

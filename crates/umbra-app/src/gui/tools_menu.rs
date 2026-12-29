@@ -84,16 +84,13 @@ pub(super) fn fit_text(painter: &egui::Painter, text: &str, font: egui::FontId, 
             .x
             <= width
     };
-    if fits(text) {
+    if text.chars().nth(width.max(0.0) as usize + 1).is_none() && fits(text) {
         return text.to_owned();
     }
-    let mut chars: Vec<char> = text.chars().collect();
-    while !chars.is_empty() {
-        chars.pop();
-        let cut: String = chars.iter().collect::<String>() + "…";
-        if fits(&cut) {
-            return cut;
-        }
-    }
-    "…".to_owned()
+    // Halving, on whole characters: a few measurements instead of one per character. No visible
+    // character is narrower than a point, so what is past `width` of them never fits.
+    let most = width.max(0.0) as usize + 1;
+    let ends: Vec<usize> = text.char_indices().map(|(at, _)| at).take(most).collect();
+    let fit = ends.partition_point(|&end| end == 0 || fits(&format!("{}…", &text[..end])));
+    format!("{}…", &text[..ends[fit - 1]])
 }

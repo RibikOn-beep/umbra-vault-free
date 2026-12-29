@@ -72,7 +72,17 @@ pub struct CreateContainerOptions<'a> {
     pub decoy_creds: Option<UnlockCredentials<'a>>,
 }
 
+/// Whether an entry fits in its block.
+pub fn entry_fits(entry: &VaultEntrySecret) -> bool {
+    rmp_serde::to_vec(entry).map(Zeroizing::new).is_ok_and(|bytes| bytes.len() <= MAX_PAYLOAD_LEN)
+}
+
 impl UnlockedVault {
+    /// Differs after every save: what was worked out from the entries is stale when it does.
+    pub fn revision(&self) -> [u8; 32] {
+        self.disk_fingerprint
+    }
+
     pub fn slot(&self) -> SlotKind {
         self.slot
     }
@@ -283,6 +293,17 @@ impl UnlockedVault {
         rmp_serde::from_slice(&plaintext).map_err(|e| CryptoError::Serialization(e.to_string()))
     }
 
+    /// The id of a new entry, `<kind>_<32 hex digits>`: [`Self::upsert_entry`] would write over
+    /// the entry that already has it.
+    pub fn new_id(&self, kind: &str) -> Result<String, CryptoError> {
+        loop {
+            let id = format!("{kind}_{}", hex::encode(random_array::<16>()?));
+            if self.entries().iter().all(|e| e.id != id) {
+                return Ok(id);
+            }
+        }
+    }
+
     /// Encrypts and stores (or updates) a single entry in its own 4 KB block.
     pub fn upsert_entry(&mut self, entry: VaultEntrySecret) -> Result<(), CryptoError> {
         self.batch_upsert_entries(vec![entry])
@@ -348,12 +369,11 @@ impl UnlockedVault {
                 );
             }
             if serialized.len() > MAX_PAYLOAD_LEN {
-                return Err(CryptoError::InvalidFormat(format!(
-                    "entry '{}' exceeds max block payload ({} > {} bytes)",
-                    entry.id,
-                    serialized.len(),
-                    MAX_PAYLOAD_LEN
-                )));
+                return Err(CryptoError::EntryTooLarge {
+                    title: entry.title.clone(),
+                    size: serialized.len(),
+                    max: MAX_PAYLOAD_LEN,
+                });
             }
 
             let existing_pos = self.index.entries.iter().position(|e| e.id == entry.id);
@@ -610,42 +630,12 @@ pub(crate) fn lock_vault(path: &Path) -> Result<crate::vault_lock::VaultLock, Cr
 /// Replaces `dest` with the finished file `tmp` (same folder) in one step, written through to
 /// the disk before returning, so a power cut leaves either the old or the new file.
 pub(crate) fn replace_file(tmp: &Path, dest: &Path) -> Result<(), CryptoError> {
-    move_file(tmp, dest, true)
+    Ok(crate::files::move_path(tmp, dest, true)?)
 }
 
 /// Like `replace_file`, but fails when `dest` already exists.
 pub(crate) fn move_new_file(tmp: &Path, dest: &Path) -> Result<(), CryptoError> {
-    move_file(tmp, dest, false)
-}
-
-#[cfg(windows)]
-fn move_file(tmp: &Path, dest: &Path, replace: bool) -> Result<(), CryptoError> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::{
-        MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
-    };
-    let wide = |p: &Path| -> Vec<u16> {
-        p.as_os_str().encode_wide().chain(std::iter::once(0)).collect()
-    };
-    let (from, to) = (wide(tmp), wide(dest));
-    let flags = if replace {
-        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH
-    } else {
-        MOVEFILE_WRITE_THROUGH
-    };
-    if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), flags) } == 0 {
-        return Err(std::io::Error::last_os_error().into());
-    }
-    Ok(())
-}
-
-#[cfg(not(windows))]
-fn move_file(tmp: &Path, dest: &Path, replace: bool) -> Result<(), CryptoError> {
-    if !replace && dest.exists() {
-        return Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists).into());
-    }
-    fs::rename(tmp, dest)?;
-    Ok(())
+    Ok(crate::files::move_path(tmp, dest, false)?)
 }
 
 /// Creates a new Zero-Header container file filled with CSPRNG noise,
@@ -693,7 +683,7 @@ pub fn create_container(opts: CreateContainerOptions<'_>) -> Result<(), CryptoEr
         &opts.hidden_creds,
     )?;
 
-    write_full_file_atomically(opts.path, &blob)?;
+    write_new_file_verified(opts.path, &blob, None)?;
     Ok(())
 }
 
@@ -939,15 +929,30 @@ fn write_blocks_atomically(
     Ok(fingerprint)
 }
 
-pub(crate) fn write_full_file_atomically(path: &Path, data: &[u8]) -> Result<(), CryptoError> {
-    write_full_file_verified(path, data, None)
-}
-
 /// Writes `data` to a temporary sibling, optionally verifies it, then renames it over `path`.
 pub(crate) fn write_full_file_verified(
     path: &Path,
     data: &[u8],
     verify: Option<FileCheck<'_>>,
+) -> Result<(), CryptoError> {
+    write_full_file(path, data, verify, true)
+}
+
+/// Like `write_full_file_verified`, for a file that must not exist yet: one already there is
+/// left as it is, and that is an error.
+pub(crate) fn write_new_file_verified(
+    path: &Path,
+    data: &[u8],
+    verify: Option<FileCheck<'_>>,
+) -> Result<(), CryptoError> {
+    write_full_file(path, data, verify, false)
+}
+
+fn write_full_file(
+    path: &Path,
+    data: &[u8],
+    verify: Option<FileCheck<'_>>,
+    replace: bool,
 ) -> Result<(), CryptoError> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
@@ -970,11 +975,11 @@ pub(crate) fn write_full_file_verified(
         return Err(error);
     }
 
-    if let Err(error) = replace_file(&tmp_path, path) {
+    let moved = if replace { replace_file(&tmp_path, path) } else { move_new_file(&tmp_path, path) };
+    if moved.is_err() {
         let _ = fs::remove_file(&tmp_path);
-        return Err(error);
     }
-    Ok(())
+    moved
 }
 
 pub(crate) fn create_temp_sibling_file(path: &Path) -> Result<(PathBuf, File), CryptoError> {

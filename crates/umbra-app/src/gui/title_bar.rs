@@ -73,6 +73,7 @@ impl UmbraGuiApp {
                 // The whole bar left of the buttons moves the window.
                 let drag_rect = egui::Rect::from_min_max(bar.min, egui::pos2(buttons_left, bar.bottom()));
                 let drag = ui.interact(drag_rect, egui::Id::new("title_drag"), egui::Sense::click_and_drag());
+                let drag = named(drag, t!("Bara de titlu"));
                 if drag.double_clicked() {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
                 } else if drag.drag_started_by(egui::PointerButton::Primary) {
@@ -124,7 +125,7 @@ impl UmbraGuiApp {
                         Caption::Maximize => t!("Maximizează"),
                         Caption::Close => t!("Închide"),
                     };
-                    if response.on_hover_text(tip).clicked() {
+                    if named(response, tip).on_hover_text(tip).clicked() {
                         match which {
                             Caption::Minimize => ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
                             Caption::Maximize => ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized)),

@@ -1,9 +1,74 @@
-use keepass::db::Group;
+use keepass::db::{Group, Value};
 use keepass::{Database, DatabaseKey};
 use quick_xml::events::Event;
 use quick_xml::Reader;
 use std::collections::HashMap;
-use umbra_sandbox::protocol::{ImportResponse, ImportedRecord};
+use umbra_sandbox::otp::{from_keepass, Totp, KEEPASS_FIELDS};
+use umbra_sandbox::protocol::{ImportResponse, ImportedField, ImportedRecord};
+
+/// The fields every KeePass element has; Umbra has its own places for them.
+const USUAL_FIELDS: [&str; 5] = ["Title", "UserName", "Password", "URL", "Notes"];
+
+/// The fields the person added, by name. Those of the 2FA code are read apart (`code_of`).
+fn own_fields<'a>(all: impl Iterator<Item = (&'a str, &'a str, bool)>) -> Vec<ImportedField> {
+    let mut own: Vec<_> = all
+        .filter(|(name, value, _)| {
+            !name.is_empty() && !value.is_empty() && !USUAL_FIELDS.contains(name) && !KEEPASS_FIELDS.contains(name)
+        })
+        .map(|(name, value, secret)| ImportedField { name: name.into(), value: value.into(), secret })
+        .collect();
+    own.sort_by(|a, b| a.name.cmp(&b.name));
+    own
+}
+
+/// The code of an entry. One that Umbra cannot make stays in the notes as it was written, and
+/// the entry's title goes in `left`.
+fn code_of(field: impl Fn(&str) -> Option<String>, title: &str, notes: &mut String, left: &mut Vec<String>) -> Option<Totp> {
+    if let Ok(code) = from_keepass(&field)? {
+        return Some(code);
+    }
+    if !notes.is_empty() {
+        notes.push_str("\n\n");
+    }
+    notes.push_str(t!("Cod 2FA neimportat:"));
+    for name in KEEPASS_FIELDS {
+        if let Some(value) = field(name).filter(|v| !v.trim().is_empty()) {
+            notes.push_str(&format!("\n{name}: {value}"));
+        }
+    }
+    left.push(title.chars().take(60).collect());
+    None
+}
+
+fn answer(entries: Vec<ImportedRecord>, mut warnings: Vec<String>, left: Vec<String>) -> ImportResponse {
+    const NAMED: usize = 20;
+    if !left.is_empty() {
+        let more = if left.len() > NAMED { ", …" } else { "" };
+        let names = left[..left.len().min(NAMED)].join(", ");
+        warnings.push(tf!("Umbra nu poate face codul 2FA de la: {names}{more}. L-a păstrat în notele elementului."));
+    }
+    ImportResponse { entries, warnings, left_behind: false }
+}
+
+/// The answer for a KeePass file: its attached files do not come, and the person is told.
+fn keepass_answer(entries: Vec<ImportedRecord>, left: Vec<String>, files: usize) -> ImportResponse {
+    let mut warnings = Vec::new();
+    if files > 0 {
+        warnings.push(tf!(
+            "fișierul KeePass are și fișiere atașate ({files}), pe care Umbra nu le aduce. Păstrează-l până le scoți din KeePass."
+        ));
+    }
+    let mut answer = answer(entries, warnings, left);
+    answer.left_behind = files > 0;
+    answer
+}
+
+/// Folders one in another; nobody has so many, a file made to break the importer does.
+const MAX_DEPTH: usize = 64;
+
+fn too_deep() -> String {
+    tf!("fișierul are dosare unul în altul pe mai mult de {MAX_DEPTH} de niveluri")
+}
 
 pub fn import_kdbx(
     data: &[u8],
@@ -23,16 +88,26 @@ pub fn import_kdbx(
     let mut reader = data;
     let db = Database::open(&mut reader, key)
         .map_err(|e| tf!("fișierul KeePass nu a putut fi deschis: {e}"))?;
-    let mut entries = Vec::new();
-    collect_group(&db.root, "", &mut entries);
-
-    Ok(ImportResponse {
-        entries,
-        warnings: Vec::new(),
-    })
+    let (mut entries, mut left) = (Vec::new(), Vec::new());
+    collect_group(&db.root, "", 1, &mut entries, &mut left)?;
+    Ok(keepass_answer(entries, left, attached_files(&db)))
 }
 
-fn collect_group(group: &Group, prefix: &str, out: &mut Vec<ImportedRecord>) {
+/// Newer files keep them in the header, older ones among the general data.
+fn attached_files(db: &Database) -> usize {
+    db.header_attachments.len() + db.meta.binaries.binaries.len()
+}
+
+fn collect_group(
+    group: &Group,
+    prefix: &str,
+    depth: usize,
+    out: &mut Vec<ImportedRecord>,
+    left: &mut Vec<String>,
+) -> Result<(), String> {
+    if depth > MAX_DEPTH {
+        return Err(too_deep());
+    }
     let current_cat = if prefix.is_empty() {
         group.name.clone()
     } else {
@@ -44,10 +119,12 @@ fn collect_group(group: &Group, prefix: &str, out: &mut Vec<ImportedRecord>) {
         let username = entry.get_username().unwrap_or("").to_string();
         let password = entry.get_password().unwrap_or("").to_string();
         let url = entry.get_url().unwrap_or("").to_string();
-        let notes = entry.get("Notes").unwrap_or("").to_string();
-        let totp_secret = entry
-            .get_raw_otp_value()
-            .and_then(extract_totp_secret_from_uri_or_raw);
+        let mut notes = entry.get("Notes").unwrap_or("").to_string();
+        let totp = code_of(|name| entry.get(name).map(str::to_owned), &title, &mut notes, left);
+
+        let fields = own_fields(
+            entry.fields.iter().filter_map(|(name, value)| Some((name.as_str(), entry.get(name)?, matches!(value, Value::Protected(_))))),
+        );
 
         out.push(ImportedRecord {
             title,
@@ -56,22 +133,22 @@ fn collect_group(group: &Group, prefix: &str, out: &mut Vec<ImportedRecord>) {
             url,
             category: current_cat.clone(),
             notes,
-            totp_secret,
+            totp,
+            fields,
         });
     }
 
     for sub in &group.groups {
-        collect_group(sub, &current_cat, out);
+        collect_group(sub, &current_cat, depth + 1, out, left)?;
     }
+    Ok(())
 }
 
 pub fn import_keepass_xml(data: &[u8]) -> Result<ImportResponse, String> {
     let xml_data = std::str::from_utf8(data)
         .map_err(|_| t!("fișierul XML nu e text UTF-8").to_string())?;
     let mut reader = Reader::from_str(xml_data);
-    reader.config_mut().trim_text(true);
-
-    let mut entries = Vec::new();
+    let (mut entries, mut left, mut files) = (Vec::new(), Vec::new(), 0usize);
     let mut group_stack: Vec<String> = Vec::new();
     let mut in_group_name = false;
     let mut in_entry = false;
@@ -80,24 +157,37 @@ pub fn import_keepass_xml(data: &[u8]) -> Result<ImportResponse, String> {
     let mut in_value = false;
     let mut cur_key = String::new();
     let mut cur_val = String::new();
-    let mut cur_fields: HashMap<String, String> = HashMap::new();
+    let mut cur_secret = false;
+    let mut cur_fields: HashMap<String, (String, bool)> = HashMap::new();
 
     loop {
         match reader.read_event() {
             Ok(Event::Start(e)) => match e.name().as_ref() {
+                b"Group" if group_stack.len() == MAX_DEPTH => return Err(too_deep()),
                 b"Group" => group_stack.push("Group".into()),
                 b"Name" if !in_entry => in_group_name = true,
                 b"Entry" => {
                     in_entry = true;
                     cur_fields.clear();
                 }
+                // The earlier versions of the element, whole elements themselves.
+                b"History" if in_entry => {
+                    reader.read_to_end(e.name()).map_err(|e| format!("XML: {e}"))?;
+                }
+                b"Binary" if in_entry => files += 1,
                 b"String" if in_entry => {
                     in_string = true;
+                    cur_secret = false;
                     cur_key.clear();
                     cur_val.clear();
                 }
                 b"Key" if in_string => in_key = true,
-                b"Value" if in_string => in_value = true,
+                b"Value" if in_string => {
+                    in_value = true;
+                    cur_secret = e.attributes().flatten().any(|a| {
+                        matches!(a.key.as_ref(), b"ProtectInMemory" | b"Protected") && a.value.eq_ignore_ascii_case(b"true")
+                    });
+                }
                 _ => {}
             },
             Ok(Event::Text(t)) => {
@@ -121,7 +211,7 @@ pub fn import_keepass_xml(data: &[u8]) -> Result<ImportResponse, String> {
                 b"Value" => in_value = false,
                 b"String" => {
                     if in_string && !cur_key.is_empty() {
-                        cur_fields.insert(cur_key.clone(), cur_val.clone());
+                        cur_fields.insert(cur_key.clone(), (cur_val.clone(), cur_secret));
                     }
                     in_string = false;
                 }
@@ -132,22 +222,20 @@ pub fn import_keepass_xml(data: &[u8]) -> Result<ImportResponse, String> {
                         } else {
                             group_stack.join("/")
                         };
-                        let totp_secret = cur_fields
-                            .get("otp")
-                            .or_else(|| cur_fields.get("TOTP"))
-                            .and_then(|v| extract_totp_secret_from_uri_or_raw(v));
+                        let field = |name: &str| cur_fields.get(name).map(|(value, _)| value.clone());
+                        let title = field("Title").unwrap_or_else(|| "Untitled".into());
+                        let mut notes = field("Notes").unwrap_or_default();
+                        let totp = code_of(field, &title, &mut notes, &mut left);
 
                         entries.push(ImportedRecord {
-                            title: cur_fields
-                                .get("Title")
-                                .cloned()
-                                .unwrap_or_else(|| "Untitled".into()),
-                            username: cur_fields.get("UserName").cloned().unwrap_or_default(),
-                            password: cur_fields.get("Password").cloned().unwrap_or_default(),
-                            url: cur_fields.get("URL").cloned().unwrap_or_default(),
+                            title,
+                            username: field("UserName").unwrap_or_default(),
+                            password: field("Password").unwrap_or_default(),
+                            url: field("URL").unwrap_or_default(),
                             category: cat,
-                            notes: cur_fields.get("Notes").cloned().unwrap_or_default(),
-                            totp_secret,
+                            notes,
+                            totp,
+                            fields: own_fields(cur_fields.iter().map(|(name, (value, secret))| (name.as_str(), value.as_str(), *secret))),
                         });
                     }
                     in_entry = false;
@@ -155,15 +243,39 @@ pub fn import_keepass_xml(data: &[u8]) -> Result<ImportResponse, String> {
                 _ => {}
             },
             Ok(Event::Eof) => break,
-            Err(e) => return Err(format!("XML parse error: {e}")),
+            Err(e) => return Err(format!("XML: {e}")),
             _ => {}
         }
     }
 
-    Ok(ImportResponse {
-        entries,
-        warnings: Vec::new(),
-    })
+    Ok(keepass_answer(entries, left, files))
+}
+
+/// Columns that say nothing the person would miss.
+const IGNORED_COLUMNS: [&str; 17] = [
+    "favorite", "fav", "type", "reprompt", "archived", "icon", "last modified", "created", "modified", "guid",
+    "httprealm", "formactionorigin", "timecreated", "timelastused", "timepasswordchanged", "createtime", "modifytime",
+];
+
+/// "name: value", one per line, as Bitwarden (and Umbra) write the fields of an element; a line
+/// without a name goes on with the value before it.
+fn written_fields(text: &str) -> Vec<ImportedField> {
+    let mut out: Vec<ImportedField> = Vec::new();
+    for line in text.lines() {
+        match (line.split_once(": "), out.last_mut()) {
+            (Some((name, value)), _) if !name.trim().is_empty() => {
+                out.push(ImportedField { name: name.trim().into(), value: value.into(), secret: true });
+            }
+            (_, Some(last)) => {
+                last.value.push('\n');
+                last.value.push_str(line);
+            }
+            _ if line.trim().is_empty() => {}
+            _ => out.push(ImportedField { name: "fields".into(), value: line.into(), secret: true }),
+        }
+    }
+    out.retain(|f| !f.value.is_empty());
+    out
 }
 
 pub fn import_csv(data: &[u8]) -> Result<ImportResponse, String> {
@@ -173,12 +285,13 @@ pub fn import_csv(data: &[u8]) -> Result<ImportResponse, String> {
         .flexible(true)
         .from_reader(data);
 
-    let headers: Vec<String> = rdr
+    let written: Vec<String> = rdr
         .headers()
-        .map_err(|e| format!("read csv headers failed: {e}"))?
+        .map_err(|e| format!("CSV: {e}"))?
         .iter()
-        .map(|h| h.trim().trim_start_matches('\u{feff}').to_ascii_lowercase())
+        .map(|h| h.trim().trim_start_matches('\u{feff}').to_owned())
         .collect();
+    let headers: Vec<String> = written.iter().map(|h| h.to_ascii_lowercase()).collect();
 
     let col = |names: &[&str]| -> Option<usize> {
         headers.iter().position(|h| names.iter().any(|&n| h == n))
@@ -188,24 +301,30 @@ pub fn import_csv(data: &[u8]) -> Result<ImportResponse, String> {
     let idx_user = col(&["username", "user", "login_username", "login username"]);
     let idx_pass = col(&["password", "pass", "login_password", "login password"]);
     let idx_url = col(&["url", "uri", "login_uri", "website", "origin"]);
-    let idx_group = col(&["group", "folder", "category"]);
-    let idx_notes = col(&["notes", t!("note"), "extra", "comments", "comment"]);
-    let idx_totp = col(&["totp", "otp", "login_totp"]);
+    let idx_group = col(&["group", "folder", "category", "grouping"]);
+    let idx_notes = col(&["notes", "note", "extra", "comments", "comment"]);
+    let idx_totp = col(&["totp", "otp", "login_totp", "otpauth"]);
+    let idx_fields = col(&["fields"]);
+    let known = [idx_title, idx_user, idx_pass, idx_url, idx_group, idx_notes, idx_totp, idx_fields];
+    // Every other column with something in it comes as a field with the column's name.
+    let others: Vec<usize> = (0..headers.len())
+        .filter(|i| !known.contains(&Some(*i)) && !headers[*i].is_empty() && !IGNORED_COLUMNS.contains(&headers[*i].as_str()))
+        .collect();
     let is_chrome_export = ["name", "url", "username", "password"]
         .iter()
         .all(|required| headers.iter().any(|header| header == required));
 
     if idx_pass.is_none() {
-        return Err(format!(
-            "CSV header is not recognized. Expected Chrome columns such as name,url,username,password,note; found: {}",
+        return Err(tf!(
+            "fișierul CSV nu are coloana cu parole. Se așteaptă coloane ca name,url,username,password,note; sunt: {}",
             headers.join(",")
         ));
     }
 
-    let mut entries = Vec::new();
-    let mut skipped_empty_passwords = 0usize;
+    let (mut entries, mut left) = (Vec::new(), Vec::new());
+    let mut skipped = 0usize;
     for record in rdr.records() {
-        let rec = record.map_err(|e| format!("csv row error: {e}"))?;
+        let rec = record.map_err(|e| format!("CSV: {e}"))?;
         let get = |i: Option<usize>| -> String {
             i.and_then(|idx| rec.get(idx))
                 .unwrap_or("")
@@ -223,17 +342,20 @@ pub fn import_csv(data: &[u8]) -> Result<ImportResponse, String> {
             };
         }
 
-        let totp_raw = get(idx_totp);
-        let totp_secret = if totp_raw.is_empty() {
-            None
-        } else {
-            extract_totp_secret_from_uri_or_raw(&totp_raw)
-        };
-
         let username = get(idx_user);
-        let password = get(idx_pass);
-        if password.is_empty() {
-            skipped_empty_passwords += 1;
+        // Exactly as written: a space may be part of it.
+        let password = idx_pass.and_then(|i| rec.get(i)).unwrap_or("").to_string();
+        let mut fields = written_fields(idx_fields.and_then(|i| rec.get(i)).unwrap_or(""));
+        for &i in &others {
+            let value = get(Some(i));
+            if !value.is_empty() {
+                fields.push(ImportedField { name: written[i].clone(), value, secret: true });
+            }
+        }
+        let mut notes = get(idx_notes);
+        let totp = code_of(|name| (name == "TOTP").then(|| get(idx_totp)), &title, &mut notes, &mut left);
+        if password.is_empty() && username.is_empty() && notes.is_empty() && fields.is_empty() && totp.is_none() {
+            skipped += 1;
             continue;
         }
 
@@ -242,6 +364,7 @@ pub fn import_csv(data: &[u8]) -> Result<ImportResponse, String> {
             username,
             password,
             url,
+            fields,
             category: {
                 let g = get(idx_group);
                 if g.is_empty() {
@@ -254,21 +377,18 @@ pub fn import_csv(data: &[u8]) -> Result<ImportResponse, String> {
                     g
                 }
             },
-            notes: get(idx_notes),
-            totp_secret,
+            notes,
+            totp,
         });
     }
 
     let mut warnings = Vec::new();
-    if skipped_empty_passwords > 0 {
-        warnings.push(format!(
-            "Skipped {skipped_empty_passwords} CSV rows with an empty password."
-        ));
+    if skipped > 0 {
+        warnings.push(tf!("{skipped} rânduri fără utilizator, parolă sau note au fost sărite."));
     }
-    if entries.is_empty() {
-        warnings.push("No rows with a non-empty password were found in the CSV.".into());
-    }
-    Ok(ImportResponse { entries, warnings })
+    let mut answer = answer(entries, warnings, left);
+    answer.left_behind = skipped > 0;
+    Ok(answer)
 }
 
 fn detect_csv_delimiter(data: &[u8]) -> Result<u8, String> {
@@ -278,30 +398,9 @@ fn detect_csv_delimiter(data: &[u8]) -> Result<u8, String> {
         .max_by_key(|candidate| header.iter().filter(|&&b| b == *candidate).count())
         .unwrap_or(b',');
     if !header.contains(&delimiter) {
-        return Err("CSV header has no recognized delimiter (comma, semicolon, or tab).".into());
+        return Err(t!("fișierul CSV nu are coloane despărțite prin virgulă, punct și virgulă sau tab").into());
     }
     Ok(delimiter)
-}
-
-pub fn extract_totp_secret_from_uri_or_raw(raw: &str) -> Option<String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    if trimmed.to_ascii_lowercase().starts_with("otpauth://") {
-        if let Some(q_idx) = trimmed.find('?') {
-            for param in trimmed[q_idx + 1..].split('&') {
-                if let Some((k, v)) = param.split_once('=') {
-                    if k.eq_ignore_ascii_case("secret") {
-                        return Some(v.trim().to_ascii_uppercase());
-                    }
-                }
-            }
-        }
-        None
-    } else {
-        Some(trimmed.replace(' ', "").to_ascii_uppercase())
-    }
 }
 
 #[cfg(test)]
@@ -315,7 +414,7 @@ mod tests {
         assert_eq!(res.entries.len(), 1);
         assert_eq!(res.entries[0].title, "MyBank");
         assert_eq!(
-            res.entries[0].totp_secret.as_deref(),
+            res.entries[0].totp.as_ref().map(|c| c.secret.as_str()),
             Some("JBSWY3DPEHPK3PXP")
         );
     }
@@ -336,5 +435,154 @@ mod tests {
         assert_eq!(res.entries.len(), 1);
         assert_eq!(res.entries[0].category, "Work");
         assert_eq!(res.entries[0].password, "VpnSecret!");
+    }
+
+    fn json(result: Result<ImportResponse, String>) -> String {
+        serde_json::to_string(&result.unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_code_comes_with_all_its_settings() {
+        let uri = "otpauth://totp/Bank:ana?secret=JBSWY3DPEHPK3PXP&digits=8&period=60&algorithm=SHA256";
+        let csv = format!("Title,Username,Password,URL,TOTP\nBank,ana,p,https://bank.local,{uri}\n");
+        let entry = |fields: &str| {
+            format!("<KeePassFile><Root><Group><Name>G</Name><Entry><String><Key>Title</Key><Value>Bank</Value></String><String><Key>Password</Key><Value>p</Value></String>{fields}</Entry></Group></Root></KeePassFile>")
+        };
+        let field = |k: &str, v: &str| format!("<String><Key>{k}</Key><Value>{v}</Value></String>");
+        let keepass = [
+            field("TimeOtp-Secret-Base32", "JBSWY3DPEHPK3PXP"),
+            field("TimeOtp-Length", "8"),
+            field("TimeOtp-Period", "60"),
+            field("TimeOtp-Algorithm", "HMAC-SHA-256"),
+        ]
+        .concat();
+        let lost: Vec<_> = [
+            ("CSV", json(import_csv(csv.as_bytes()))),
+            ("XML, otp", json(import_keepass_xml(entry(&field("otp", &uri.replace('&', "&amp;"))).as_bytes()))),
+            ("XML, KeePass", json(import_keepass_xml(entry(&keepass).as_bytes()))),
+        ]
+        .into_iter()
+        .filter(|(_, json)| {
+            let has = |part: &str| json.contains(part);
+            !(has("JBSWY3DPEHPK3PXP") && has("\"digits\":8") && has("\"period\":60") && has("\"algorithm\":\"Sha256\""))
+        })
+        .collect();
+        assert!(lost.is_empty(), "{lost:#?}");
+    }
+
+    /// A code Umbra cannot make is not lost: the source file may be destroyed after the import.
+    #[test]
+    fn a_code_of_another_kind_stays_in_the_notes() {
+        let res = import_csv(b"Title,Password,Notes,TOTP\nSteam,p,nota,steam://ABC\nBun,p,,JBSWY3DPEHPK3PXP\n").unwrap();
+        assert!(res.check().is_ok());
+        assert!(res.entries[0].totp.is_none());
+        assert_eq!(res.entries[0].notes, "nota\n\nCod 2FA neimportat:\nTOTP: steam://ABC");
+        assert!(res.entries[1].totp.is_some() && res.entries[1].notes.is_empty());
+        assert!(res.warnings.len() == 1 && res.warnings[0].contains("Steam"), "{:?}", res.warnings);
+    }
+
+    /// What the person added to an element comes too: the source may be destroyed afterwards.
+    #[test]
+    fn the_fields_of_ones_own_come_too() {
+        use keepass::db::{Entry, Value};
+        let mut entry = Entry::new();
+        entry.fields.insert("Title".into(), Value::Unprotected("Bank".into()));
+        entry.fields.insert("Întrebarea".into(), Value::Unprotected("orasul".into()));
+        entry.fields.insert("PIN".into(), Value::Protected(b"4821".as_slice().into()));
+        let mut group = Group::new("g");
+        group.entries.push(entry);
+        let mut out = Vec::new();
+        collect_group(&group, "", 1, &mut out, &mut Vec::new()).unwrap();
+        let kdbx = serde_json::to_string(&out).unwrap();
+
+        let xml = json(import_keepass_xml("<KeePassFile><Root><Group><Name>g</Name><Entry><String><Key>Title</Key><Value>Bank</Value></String><String><Key>Întrebarea</Key><Value>orasul</Value></String><String><Key>PIN</Key><Value ProtectInMemory=\"True\">4821</Value></String></Entry></Group></Root></KeePassFile>".as_bytes()));
+        // A card in Bitwarden's layout, as Umbra writes it too: no password, all in "fields".
+        let csv = json(import_csv("folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n,,note,Card,,\"Întrebarea: orasul\nPIN: 4821\",0,,,,\n".as_bytes()));
+        let lost: Vec<_> = [("KDBX", kdbx), ("XML", xml), ("CSV", csv)]
+            .into_iter()
+            .filter(|(_, json)| !["Întrebarea", "orasul", "PIN", "4821"].iter().all(|part| json.contains(part)))
+            .collect();
+        assert!(lost.is_empty(), "{lost:#?}");
+    }
+
+    /// KeePass writes the earlier versions of an element inside it: they are not elements, and
+    /// the present password is the one that comes.
+    #[test]
+    fn the_earlier_versions_do_not_take_the_place_of_the_present_one() {
+        let strings = |password: &str| {
+            format!("<String><Key>Title</Key><Value>Bank</Value></String><String><Key>Password</Key><Value>{password}</Value></String>")
+        };
+        let xml = format!(
+            "<KeePassFile><Root><Group><Name>g</Name><Entry>{}<History><Entry>{}</Entry><Entry>{}</Entry></History></Entry></Group></Root></KeePassFile>",
+            strings("acum"), strings("vechi1"), strings("vechi2")
+        );
+        let got = import_keepass_xml(xml.as_bytes()).unwrap();
+        let passwords: Vec<_> = got.entries.iter().map(|e| e.password.as_str()).collect();
+        assert_eq!(passwords, ["acum"]);
+    }
+
+    /// Attached files do not come: the person is told and the source is not to be destroyed.
+    #[test]
+    fn attached_files_are_announced() {
+        let xml = |file: &str| {
+            format!("<KeePassFile><Root><Group><Name>g</Name><Entry><String><Key>Password</Key><Value>p</Value></String>{file}</Entry></Group></Root></KeePassFile>")
+        };
+        let with = import_keepass_xml(xml("<Binary><Key>act.pdf</Key><Value Ref=\"0\"/></Binary>").as_bytes()).unwrap();
+        assert!(with.left_behind && with.warnings.len() == 1, "{:?}", with.warnings);
+        assert!(!import_keepass_xml(xml("").as_bytes()).unwrap().left_behind);
+
+        let mut db = Database::new(Default::default());
+        assert_eq!(attached_files(&db), 0);
+        db.header_attachments.push(keepass::db::HeaderAttachment { flags: 0, content: b"act".to_vec() });
+        assert_eq!(attached_files(&db), 1);
+    }
+
+    /// A space at the end of a password is part of it.
+    #[test]
+    fn a_password_keeps_its_spaces() {
+        let xml = "<KeePassFile><Root><Group><Name>g</Name><Entry><String><Key>Password</Key><Value> ab </Value></String></Entry></Group></Root></KeePassFile>";
+        assert_eq!(import_keepass_xml(xml.as_bytes()).unwrap().entries[0].password, " ab ");
+        assert_eq!(import_csv(b"name,url,username,password\na,https://a.ro,ana,\" ab \"\n").unwrap().entries[0].password, " ab ");
+    }
+
+    /// SEC-11: folders one in another without end are refused, not followed.
+    #[test]
+    fn folders_too_deep_are_refused() {
+        let xml = |depth: usize| {
+            let entry = "<Entry><String><Key>Password</Key><Value>p</Value></String></Entry>";
+            let open = "<Group><Name>g</Name>".repeat(depth);
+            format!("<KeePassFile><Root>{open}{entry}{}</Root></KeePassFile>", "</Group>".repeat(depth))
+        };
+        assert_eq!(import_keepass_xml(xml(60).as_bytes()).unwrap().entries.len(), 1);
+        assert!(import_keepass_xml(xml(100).as_bytes()).is_err(), "XML");
+
+        let kdbx = |depth: usize| {
+            let mut group = Group::new("g");
+            for _ in 1..depth {
+                let mut parent = Group::new("g");
+                parent.groups.push(group);
+                group = parent;
+            }
+            collect_group(&group, "", 1, &mut Vec::new(), &mut Vec::new())
+        };
+        assert!(kdbx(64).is_ok());
+        assert!(kdbx(65).is_err(), "KDBX");
+    }
+
+    /// SEC-11, SEC-23: what was read does not stay in the importer's memory.
+    #[test]
+    fn an_imported_password_does_not_stay_in_memory() {
+        let mut inverse = vec![0u8; 40];
+        inverse.iter_mut().zip(std::process::id().to_le_bytes().iter().cycle()).enumerate().for_each(|(i, (b, p))| *b = (i as u8).wrapping_mul(97) ^ p);
+        inverse.iter_mut().for_each(|b| *b = !(b'a' + *b % 26));
+        let secret: String = inverse.iter().map(|b| char::from(!b)).collect();
+        let mut xml = format!("<KeePassFile><Root><Group><Name>g</Name><Entry><String><Key>Password</Key><Value>{secret}</Value></String></Entry></Group></Root></KeePassFile>");
+        let mut csv = format!("name,url,username,password\na,https://a.ro,ana,{secret}\n");
+        zeroize::Zeroize::zeroize(&mut { secret });
+        assert_eq!(import_keepass_xml(xml.as_bytes()).unwrap().entries.len(), 1);
+        assert_eq!(import_csv(csv.as_bytes()).unwrap().entries.len(), 1);
+        zeroize::Zeroize::zeroize(&mut xml);
+        zeroize::Zeroize::zeroize(&mut csv);
+        assert_eq!(umbra_win::memscan::count_secret_in_own_memory(&inverse), 0);
     }
 }

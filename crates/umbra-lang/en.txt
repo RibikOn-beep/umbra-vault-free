@@ -198,6 +198,8 @@
 > Exit (locks, clears the clipboard and closes)
 = Blocare
 > Lock
+= Ieșire
+> Exit
 = Setări: ecranul securizat, capturile, blocarea automată, clipboardul
 > Settings: secure screen, screenshots, automatic locking, clipboard
 = Info: ce face fiecare unealtă și cum se folosește
@@ -418,8 +420,6 @@
 > The clipboard was cleared.
 = Ai copiat altceva între timp, deci clipboardul nu a mai conținut parola; l-am lăsat neatins.
 > You copied something else in the meantime, so the clipboard no longer held the password; I left it alone.
-= Nu am putut goli clipboardul: alt program îl ține ocupat. Copiază altceva ca să înlocuiești ce ai copiat din Umbra.
-> I could not clear the clipboard: another program keeps it busy. Copy something else to replace what you copied from Umbra.
 = Eroare decriptare element: {e}
 > Error decrypting the item: {e}
 = Ecranul de parolă s-a închis după 2 minute fără activitate.
@@ -500,12 +500,8 @@
 > The alternative password opens a decoy vault, separate from the real one. It must be different from the master password.
 = Parola alternativă trebuie să fie diferită de parola principală.
 > The alternative password must be different from the master password.
-= Master Password nu poate fi goala.
-> The master password cannot be empty.
 = Parolele nu coincid.
 > The passwords do not match.
-= Parola Decoy trebuie sa fie diferita de parola reala.
-> The decoy password must be different from the real one.
 = Seiful a fost creat si este gata de utilizare.
 > The vault was created and is ready to use.
 = Seiful a fost creat. Notează acum cele trei coduri de recuperare: oricare două deschid seiful dacă uiți parola, dacă cipul TPM e șters sau dacă schimbi calculatorul.
@@ -1436,8 +1432,6 @@
 > %d %b %Y
 = %d.%m.%Y %H:%M
 > %d %b %Y %H:%M
-= note
-> notes
 = Limba
 > Language
 =* LL/AA
@@ -1446,6 +1440,52 @@
 > Changing the language
 =* La „Limba”, alege româna sau engleza. Poți și din fereastra de deblocare, din colțul din dreapta jos.
 > Under “Language”, choose Romanian or English. You can also do it in the unlock window, at the bottom right.
+= Note necitite: {unread}. Rezultatele pot fi incomplete.
+> Notes not read: {unread}. The results may be incomplete.
+= Elementul „{title}” e prea mare: are {size} octeți, iar într-un element încap {max}. Nu s-a salvat nimic.
+> The item “{title}” is too large: it has {size} bytes and an item holds {max}. Nothing was saved.
+= Textul nu a fost adăugat: în câmp încap cel mult {CAPACITY} de octeți.
+> The text was not added: the field holds at most {CAPACITY} bytes.
+= secretul nu e scris în Base32 (literele A–Z și cifrele 2–7)
+> the secret is not written in Base32 (the letters A–Z and the digits 2–7)
+= un cod de {} cifre nu e acceptat, doar unul de 6, 7 sau 8
+> a code of {} digits is not accepted, only one of 6, 7 or 8
+= codul se schimbă la {} secunde; se acceptă între 5 și 300
+> the code changes every {} seconds; between 5 and 300 is accepted
+= „{text}” nu e un număr bun aici
+> “{text}” is not a good number here
+= algoritmul „{text}” nu e acceptat
+> the algorithm “{text}” is not accepted
+= adresa nu e una de cod 2FA (otpauth://totp/)
+> the address is not that of a 2FA code (otpauth://totp/)
+= codurile de tip „{}” nu sunt acceptate
+> codes of the kind “{}” are not accepted
+= Cod 2FA neimportat:
+> 2FA code not imported:
+= Umbra nu poate face codul 2FA de la: {names}{more}. L-a păstrat în notele elementului.
+> Umbra cannot make the 2FA code of: {names}{more}. It kept it in the notes of the item.
+= Clipboardul e ținut ocupat de alt program și conține încă ce ai copiat din Umbra. Încerc în continuare să-l golesc; dacă vrei să dispară acum, copiază altceva.
+> Another program keeps the clipboard busy and it still holds what you copied from Umbra. I keep trying to clear it; if you want it gone now, copy something else.
+= fișierul are dosare unul în altul pe mai mult de {MAX_DEPTH} de niveluri
+> the file has folders inside one another on more than {MAX_DEPTH} levels
+= Elementul nu a putut fi salvat: {e}
+> The item could not be saved: {e}
+= elementul {} are câmpuri proprii nevalide
+> entry {} has custom fields that are not valid
+= fișierul KeePass are și fișiere atașate ({files}), pe care Umbra nu le aduce. Păstrează-l până le scoți din KeePass.
+> the KeePass file also has attached files ({files}), which Umbra does not bring in. Keep it until you take them out of KeePass.
+= fișierul CSV nu are coloana cu parole. Se așteaptă coloane ca name,url,username,password,note; sunt: {}
+> the CSV file has no password column. Columns such as name,url,username,password,note are expected; it has: {}
+= {skipped} rânduri fără utilizator, parolă sau note au fost sărite.
+> {skipped} rows with no username, password or notes were skipped.
+= fișierul CSV nu are coloane despărțite prin virgulă, punct și virgulă sau tab
+> the CSV file has no columns separated by commas, semicolons or tabs
+= Textul continuă în „{name} (2)”.
+> The text continues in “{name} (2)”.
+= textul era prea lung pentru un singur element la: {names}{more}. Continuă în elemente cu același nume și un număr.
+> the text was too long for a single entry in: {names}{more}. It continues in entries with the same name and a number.
+= Bara de titlu
+> Title bar
 =* Seiful e un singur fișier criptat. În el stau elementele: conturi și note secrete. Le așezi în dosare și le găsești cu „Căutare”.
 > The vault is a single encrypted file. It holds your items: accounts and secret notes. You put them in folders and find them with “Search”.
 =* În meniul Fișier, apasă „Element nou”. La „Tip” alegi între cont și notă secretă.
@@ -1524,3 +1564,13 @@
 > The settings and the new vaults are in “{}”. Keep a copy of this folder and of the vault if you put the vault somewhere else.
 = Stick-ul cu fișierul-cheie a fost scos: seiful s-a blocat.
 > The stick with the key file was removed: the vault locked.
+= Umbra Vault Free e gratuită. Dacă vrei, îmi poți oferi o cafea: butonul deschide PayPal în browser.
+> Umbra Vault Free is free of charge. If you like, you can buy me a coffee: the button opens PayPal in the browser.
+= Oferă o cafea
+> Buy me a coffee
+= Nu acum
+> Not now
+= Butonul deschide PayPal în browser.
+> The button opens PayPal in the browser.
+= Pagina PayPal nu s-a deschis: {e}
+> The PayPal page did not open: {e}

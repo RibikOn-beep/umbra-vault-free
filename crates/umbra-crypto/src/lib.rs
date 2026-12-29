@@ -5,6 +5,7 @@ pub mod aead;
 pub mod carried;
 pub mod container;
 pub mod error;
+pub mod files;
 pub mod hardware;
 pub mod kdf;
 pub mod model;
@@ -15,6 +16,7 @@ pub mod shamir;
 pub mod v2;
 mod vault_lock;
 
+pub use container::entry_fits;
 pub use container::{
     create_container, estimate_password_entropy_bits, open_container, read_container_identifier, CreateContainerOptions, OpenedBy,
     UnlockCredentials, UnlockedVault, DEFAULT_CONTAINER_BLOCKS, MIN_CONTAINER_BLOCKS,

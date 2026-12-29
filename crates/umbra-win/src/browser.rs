@@ -55,18 +55,16 @@ pub fn web_address(url: &str) -> Option<String> {
     if host_part.is_empty() || host_part.contains('@') {
         return None;
     }
-    let host = host_part.rsplit_once(':').map_or(host_part, |(h, port)| {
-        if port.chars().all(|c| c.is_ascii_digit()) {
-            h
-        } else {
-            ""
-        }
-    });
-    if host.is_empty()
-        || !host
-            .chars()
-            .all(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '[' | ']' | ':'))
-    {
+    let port = |p: &str| p.chars().all(|c| c.is_ascii_digit());
+    let good = if let Some(rest) = host_part.strip_prefix('[') {
+        rest.split_once(']').is_some_and(|(ip, after)| {
+            ip.parse::<std::net::Ipv6Addr>().is_ok() && (after.is_empty() || after.strip_prefix(':').is_some_and(port))
+        })
+    } else {
+        let (host, after) = host_part.split_once(':').unwrap_or((host_part, ""));
+        !host.is_empty() && host.chars().all(|c| c.is_alphanumeric() || matches!(c, '.' | '-')) && port(after)
+    };
+    if !good {
         return None;
     }
     // Explorer reads commas as separators of its own switches.
@@ -157,6 +155,8 @@ mod tests {
         assert_eq!(web_address("https://a.ro:8443/p").as_deref(), Some("https://a.ro:8443/p"));
         assert_eq!(web_address("https://a.ro/x,y").as_deref(), Some("https://a.ro/x%2Cy"));
         assert_eq!(web_address("https://bancă.ro").as_deref(), Some("https://bancă.ro"));
+        assert_eq!(web_address("http://[::1]:8080/x").as_deref(), Some("http://[::1]:8080/x"));
+        assert_eq!(web_address("http://[fe80::1]").as_deref(), Some("http://[fe80::1]"));
     }
 
     #[test]
@@ -177,6 +177,11 @@ mod tests {
             "a.ro:evil",
             "https://a.\nro",
             "https://a.ro/^x",
+            "https://bank.ro:evil:443",
+            "https://a:b:443/x",
+            "https://[a.ro",
+            "https://a]b.ro",
+            "https://[bank.ro]",
         ] {
             assert!(web_address(bad).is_none(), "{bad:?} must be refused");
         }

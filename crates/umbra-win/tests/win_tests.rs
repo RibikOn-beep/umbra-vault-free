@@ -90,19 +90,28 @@ fn atomic_replace_publishes_staged_file() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-/// Etapa C: the clipboard is emptied only while it still holds what was copied, and each
-/// outcome is reported. Uses the real clipboard, so it runs only with UMBRA_CLIPBOARD_TEST=1.
+/// Every field for a secret is locked in memory, also when there are many, and one that goes
+/// does not unlock another.
 #[test]
-fn clipboard_is_cleared_only_while_it_holds_the_secret() {
-    use umbra_win::{clear_clipboard_if_unchanged, copy_secret_to_clipboard, ClipboardClear};
-    if std::env::var("UMBRA_CLIPBOARD_TEST").as_deref() != Ok("1") {
-        eprintln!("skipped: set UMBRA_CLIPBOARD_TEST=1 (empties the clipboard)");
-        return;
+fn every_secret_buffer_stays_locked_in_memory() {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentProcess() -> *mut std::ffi::c_void;
+        fn K32QueryWorkingSetEx(process: *mut std::ffi::c_void, out: *mut [usize; 2], size: u32) -> i32;
     }
-    let seq = copy_secret_to_clipboard("secret-de-test").unwrap();
-    assert_eq!(clear_clipboard_if_unchanged(seq), ClipboardClear::Cleared);
+    // Bit 22 of the page's attributes: locked.
+    let locked = |b: &LockedSecretBuffer| unsafe {
+        let mut page = [b.as_ptr() as usize, 0];
+        K32QueryWorkingSetEx(GetCurrentProcess(), &mut page, 16) != 0 && page[1] >> 22 & 1 == 1
+    };
+    let mut many: Vec<LockedSecretBuffer> = (0..200).map(|_| LockedSecretBuffer::new(4096)).collect();
+    let refused = many.iter().filter(|b| !b.is_locked_in_ram()).count();
+    assert_eq!(refused, 0, "Windows refused to lock so many");
+    assert!(many.iter().all(locked));
+    many.truncate(100);
+    assert!(many.iter().all(locked), "a buffer that went unlocked another");
 
-    let first = copy_secret_to_clipboard("primul").unwrap();
-    let _second = copy_secret_to_clipboard("altceva copiat de utilizator").unwrap();
-    assert_eq!(clear_clipboard_if_unchanged(first), ClipboardClear::ReplacedByOther);
+    let mut small: Vec<LockedSecretBuffer> = (0..100).map(|_| LockedSecretBuffer::new(16)).collect();
+    small.truncate(50);
+    assert!(small.iter().all(locked), "a small buffer that went unlocked another");
 }

@@ -87,7 +87,8 @@ pub fn import_firefox(
             url,
             category: "Firefox Import".into(),
             notes: String::new(),
-            totp_secret: None,
+            totp: None,
+            fields: Vec::new(),
         });
     }
 
@@ -97,7 +98,7 @@ pub fn import_firefox(
             "{unreadable} elemente Firefox nu au putut fi decriptate și au fost sărite."
         ));
     }
-    Ok(ImportResponse { entries, warnings })
+    Ok(ImportResponse { entries, warnings, left_behind: unreadable > 0 })
 }
 
 /// Checks the primary password and decrypts every key of the profile, with its id.

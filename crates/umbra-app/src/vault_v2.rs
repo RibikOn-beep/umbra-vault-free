@@ -479,12 +479,7 @@ pub fn migrate_vault(
         profile,
     };
     let mut result = migrate_v1_to_v2(path, &v1(profile), path, &auth, profile, device);
-    if matches!(result, Err(CryptoError::DecryptionFailed)) && profile != KdfProfile::TestOnly {
-        let other = if profile == KdfProfile::Standard {
-            KdfProfile::Paranoid
-        } else {
-            KdfProfile::Standard
-        };
+    if let (Err(CryptoError::DecryptionFailed), Some(other)) = (&result, profile.other()) {
         result = migrate_v1_to_v2(path, &v1(other), path, &auth, profile, device);
     }
     match result {

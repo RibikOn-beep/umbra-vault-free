@@ -1,4 +1,5 @@
 mod boxes;
+mod coffee;
 mod file_menu;
 mod guide;
 mod tools_menu;
@@ -32,7 +33,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use umbra_crypto::{
-    random_array, CustomField, EntryKind, KdfProfile, SecretString, SlotKind, UnlockedVault, VaultEntrySecret,
+    CustomField, EntryKind, KdfProfile, SecretString, SlotKind, UnlockedVault, VaultEntrySecret,
 };
 use umbra_sandbox::protocol::ImportSource;
 use zeroize::{Zeroize, Zeroizing};
@@ -54,6 +55,9 @@ struct UiSettings {
     copies_kept: Option<usize>,
     /// "ro" or "en"; without it, the language of Windows.
     language: Option<String>,
+    /// "Buy me a coffee": when its window was last shown, and whether its button was pressed.
+    coffee_shown_at: Option<i64>,
+    coffee_pressed: Option<bool>,
 }
 
 /// What a password request on the secure desktop gave.
@@ -84,7 +88,7 @@ pub fn choose_language() {
     umbra_lang::choose(read_ui_settings().language.as_deref());
 }
 
-#[derive(PartialEq, Eq, Clone, Copy)]
+#[derive(PartialEq, Eq, Clone, Copy, Debug)]
 enum AuthMode {
     Unlock,
     Create,
@@ -123,7 +127,7 @@ impl Drop for Ceremony {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum NavTab {
     Vault,
     Generator,
@@ -182,6 +186,7 @@ pub struct UmbraGuiApp {
     restore_ask: Option<(PathBuf, String)>,
     /// How many backup copies are kept.
     copies_kept: usize,
+    coffee: coffee::Coffee,
     /// What the copies written outside the window report.
     copies_link: (std::sync::mpsc::Sender<Result<(), String>>, std::sync::mpsc::Receiver<Result<(), String>>),
     /// Wakes the window when such work ends.
@@ -221,6 +226,8 @@ pub struct UmbraGuiApp {
     clipboard_clear_at: Option<Instant>,
     /// Since when emptying the clipboard has been failing because another program holds it.
     clipboard_busy_since: Option<Instant>,
+    /// The person was told that it stays busy.
+    clipboard_busy_said: bool,
     clipboard_ttl_secs: u64,
 
     /// The removable drive the open vault is on.
@@ -300,7 +307,9 @@ pub struct UmbraGuiApp {
     /// Where the search looks (`accounts_table::IN_*` bits).
     search_in: u8,
     /// Accounts whose notes hold the search, for the search they were found for.
-    note_hits: Option<(String, std::collections::HashSet<String>)>,
+    note_hits: Option<accounts_table::NoteHits>,
+    /// The rows of the accounts table, kept until something they come from changes.
+    shown: Option<accounts_table::Shown>,
     /// The list shows only the sites entered with this account ("": only the others).
     only_sign_in: Option<String>,
 
@@ -504,12 +513,29 @@ fn paint_pencil(painter: &egui::Painter, rect: egui::Rect, body: egui::Color32) 
     ));
 }
 
-/// A small button with the drawn pencil on it.
+/// Gives a control drawn by hand its name, for screen readers.
+fn named(response: egui::Response, name: &str) -> egui::Response {
+    let enabled = response.sense.click;
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, name));
+    response
+}
+
+/// A field to write in and what it is called, for screen readers: the label next to it is not
+/// tied to it.
+fn field(ui: &mut egui::Ui, edit: egui::TextEdit<'_>, name: &str) -> egui::Response {
+    called(ui.add(edit), name)
+}
+
+fn called(response: egui::Response, name: &str) -> egui::Response {
+    response.ctx.accesskit_node_builder(response.id, |node| node.set_name(name));
+    response
+}
+
 /// The X in the top right corner of a box, drawn; it takes no room from the title.
 fn close_x(ui: &mut egui::Ui) -> bool {
     let area = ui.available_rect_before_wrap();
     let rect = egui::Rect::from_min_size(egui::pos2(area.right() - 28.0, area.top()), egui::vec2(28.0, 26.0));
-    let response = ui.interact(rect, ui.id().with("close_box"), egui::Sense::click()).on_hover_text(t!("Închide caseta"));
+    let response = named(ui.interact(rect, ui.id().with("close_box"), egui::Sense::click()), t!("Închide caseta")).on_hover_text(t!("Închide caseta"));
     let look = ui.style().interact(&response);
     if response.hovered() {
         ui.painter().rect_filled(rect, 4.0, egui::Color32::from_rgb(120, 50, 58));
@@ -520,6 +546,7 @@ fn close_x(ui: &mut egui::Ui) -> bool {
     response.clicked()
 }
 
+/// A small button with the drawn pencil on it.
 fn pencil_button(ui: &mut egui::Ui) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(24.0, 22.0), egui::Sense::click());
     if ui.is_rect_visible(rect) {
@@ -788,6 +815,7 @@ impl UmbraGuiApp {
             mp_new: SecretText::default(),
             mp_confirm: SecretText::default(),
             restore_ask: None,
+            coffee: coffee::Coffee::new(settings.coffee_shown_at, settings.coffee_pressed),
             copies_kept: settings
                 .copies_kept
                 .unwrap_or(vault_backup::KEEP)
@@ -813,6 +841,7 @@ impl UmbraGuiApp {
             clipboard_seq: None,
             clipboard_clear_at: None,
             clipboard_busy_since: None,
+            clipboard_busy_said: false,
             clipboard_ttl_secs: settings.clipboard_ttl_secs.unwrap_or(20).clamp(5, 60),
             vault_drive: None,
             key_in_use: None,
@@ -867,6 +896,7 @@ impl UmbraGuiApp {
             vault_sort_desc: false,
             search_in: accounts_table::IN_ALL,
             note_hits: None,
+            shown: None,
             only_sign_in: None,
             session_watcher: None,
             pending_lock: Arc::new(Mutex::new(None)),
@@ -931,6 +961,7 @@ impl UmbraGuiApp {
         self.mp_confirm.zeroize();
         self.restore_ask = None;
         self.note_hits = None;
+        self.shown = None;
         self.only_sign_in = None;
         self.password_input.zeroize();
         self.confirm_password_input.zeroize();
@@ -963,6 +994,7 @@ impl UmbraGuiApp {
             Ok(seq) => {
                 self.clipboard_seq = Some(seq);
                 self.clipboard_busy_since = None;
+                self.clipboard_busy_said = false;
                 self.clipboard_clear_at =
                     Some(Instant::now() + Duration::from_secs(self.clipboard_ttl_secs));
                 self.status_banner = Some((
@@ -980,23 +1012,35 @@ impl UmbraGuiApp {
     }
 
     /// Empties the clipboard at once if it still holds what Umbra copied (lock, exit), trying
-    /// for up to a second if another program holds it open.
+    /// for up to a second if another program holds it open. After a lock the window goes on
+    /// trying: see `clipboard_tick`.
     fn clear_clipboard_now(&mut self) {
+        self.clear_clipboard_with(umbra_win::clear_clipboard_if_unchanged);
+    }
+
+    fn clear_clipboard_with(&mut self, clear: impl Fn(u32) -> umbra_win::ClipboardClear) {
         self.clipboard_clear_at = None;
         self.clipboard_busy_since = None;
-        if let Some(seq) = self.clipboard_seq.take() {
-            for _ in 0..10 {
-                if umbra_win::clear_clipboard_if_unchanged(seq) != umbra_win::ClipboardClear::Busy {
-                    return;
-                }
-                std::thread::sleep(Duration::from_millis(100));
+        self.clipboard_busy_said = false;
+        let Some(seq) = self.clipboard_seq else { return };
+        for _ in 0..10 {
+            if clear(seq) != umbra_win::ClipboardClear::Busy {
+                self.clipboard_seq = None;
+                return;
             }
+            std::thread::sleep(Duration::from_millis(100));
         }
+        self.clipboard_clear_at = Some(Instant::now());
     }
 
     /// Empties the clipboard when its time is up. If another program holds it open, tries
-    /// again for 10 seconds, then says so. Messages say only what really happened.
+    /// again until it can; after 10 seconds it also says so. Messages say only what really
+    /// happened.
     fn clipboard_tick(&mut self, ctx: &egui::Context) {
+        self.clipboard_tick_with(ctx, umbra_win::clear_clipboard_if_unchanged);
+    }
+
+    fn clipboard_tick_with(&mut self, ctx: &egui::Context, clear: impl Fn(u32) -> umbra_win::ClipboardClear) {
         let (Some(deadline), Some(seq)) = (self.clipboard_clear_at, self.clipboard_seq) else {
             return;
         };
@@ -1005,33 +1049,32 @@ impl UmbraGuiApp {
             ctx.request_repaint_after((deadline - now).min(Duration::from_secs(1)));
             return;
         }
-        let done = |app: &mut Self, msg: &str, is_err: bool| {
-            app.clipboard_seq = None;
-            app.clipboard_clear_at = None;
-            app.clipboard_busy_since = None;
-            app.status_banner = Some((msg.to_string(), is_err));
-        };
-        match umbra_win::clear_clipboard_if_unchanged(seq) {
-            umbra_win::ClipboardClear::Cleared => done(self, t!("Clipboardul a fost golit."), false),
-            umbra_win::ClipboardClear::ReplacedByOther => done(
-                self,
-                t!("Ai copiat altceva între timp, deci clipboardul nu a mai conținut parola; l-am lăsat neatins."),
-                false,
-            ),
+        let message = match clear(seq) {
+            umbra_win::ClipboardClear::Cleared => t!("Clipboardul a fost golit."),
+            umbra_win::ClipboardClear::ReplacedByOther => {
+                t!("Ai copiat altceva între timp, deci clipboardul nu a mai conținut parola; l-am lăsat neatins.")
+            }
             umbra_win::ClipboardClear::Busy => {
                 let since = *self.clipboard_busy_since.get_or_insert(now);
-                if now.duration_since(since) >= Duration::from_secs(10) {
-                    done(
-                        self,
-                        t!("Nu am putut goli clipboardul: alt program îl ține ocupat. Copiază altceva ca să înlocuiești ce ai copiat din Umbra."),
+                let long = now.duration_since(since) >= Duration::from_secs(10);
+                if long && !self.clipboard_busy_said {
+                    self.clipboard_busy_said = true;
+                    self.status_banner = Some((
+                        t!("Clipboardul e ținut ocupat de alt program și conține încă ce ai copiat din Umbra. Încerc în continuare să-l golesc; dacă vrei să dispară acum, copiază altceva.").into(),
                         true,
-                    );
-                } else {
-                    self.clipboard_clear_at = Some(now + Duration::from_millis(300));
-                    ctx.request_repaint_after(Duration::from_millis(300));
+                    ));
                 }
+                let pause = Duration::from_millis(if long { 1000 } else { 300 });
+                self.clipboard_clear_at = Some(now + pause);
+                ctx.request_repaint_after(pause);
+                return;
             }
-        }
+        };
+        self.clipboard_seq = None;
+        self.clipboard_clear_at = None;
+        self.clipboard_busy_since = None;
+        self.clipboard_busy_said = false;
+        self.status_banner = Some((message.to_string(), false));
     }
 
     fn select_entry(&mut self, id: &str) {
@@ -1183,6 +1226,8 @@ impl UmbraGuiApp {
             clipboard_ttl_secs: Some(self.clipboard_ttl_secs),
             copies_kept: Some(self.copies_kept),
             language: Some(umbra_lang::code().into()),
+            coffee_shown_at: self.coffee.shown_at,
+            coffee_pressed: Some(self.coffee.pressed),
         };
         if let Ok(json) = serde_json::to_vec_pretty(&settings) {
             let path = places::settings_path();
@@ -1374,6 +1419,7 @@ impl eframe::App for UmbraGuiApp {
         } else {
             self.render_main_ui(ctx);
         }
+        self.coffee_tick(ctx);
         self.window_edges(ctx);
     }
 }
@@ -1425,10 +1471,7 @@ impl UmbraGuiApp {
                     let field_width = (ui.available_width() - 86.0).max(120.0);
                     ui.label(t!("Fișierul seifului"));
                     ui.horizontal(|ui| {
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.vault_path_str)
-                                .desired_width(field_width),
-                        );
+                        field(ui, egui::TextEdit::singleline(&mut self.vault_path_str).desired_width(field_width), t!("Fișierul seifului"));
                         if ui.button(t!("Alege…")).clicked() {
                             let picked = if self.auth_mode == AuthMode::Create {
                                 let dir = places::data_dir();
@@ -1457,10 +1500,7 @@ impl UmbraGuiApp {
                     ui.add_space(4.0);
                     ui.label(t!("Fișier-cheie (opțional)"));
                     ui.horizontal(|ui| {
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.keyfile_path_str)
-                                .desired_width(field_width),
-                        );
+                        field(ui, egui::TextEdit::singleline(&mut self.keyfile_path_str).desired_width(field_width), t!("Fișier-cheie (opțional)"));
                         if ui.button(t!("Alege…")).clicked() {
                             if let Some(p) = rfd::FileDialog::new().pick_file() {
                                 self.keyfile_path_str = p.to_string_lossy().into_owned();
@@ -1515,6 +1555,7 @@ impl UmbraGuiApp {
                                 &mut self.password_input,
                                 ui.available_width(),
                                 false,
+                                t!("Parolă principală:"),
                             );
                             ui.add_space(10.0);
                             if ui
@@ -1544,11 +1585,11 @@ impl UmbraGuiApp {
                                 );
                             } else {
                                 ui.label(t!("Parolă principală:"));
-                                secret_field(ui, "password_input", &mut self.password_input, 300.0, false);
+                                secret_field(ui, "password_input", &mut self.password_input, 300.0, false, t!("Parolă principală:"));
                                 ui.label(t!("Confirmă parola principală:"));
-                                secret_field(ui, "confirm_password_input", &mut self.confirm_password_input, 300.0, false);
+                                secret_field(ui, "confirm_password_input", &mut self.confirm_password_input, 300.0, false, t!("Confirmă parola principală:"));
                                 ui.label(t!("Parolă alternativă (opțional):"));
-                                secret_field(ui, "decoy_password_input", &mut self.decoy_password_input, 300.0, false);
+                                secret_field(ui, "decoy_password_input", &mut self.decoy_password_input, 300.0, false, t!("Parolă alternativă (opțional):"));
                             }
 
                             ui.add_enabled(
@@ -1803,7 +1844,7 @@ impl UmbraGuiApp {
     fn try_create(&mut self) {
         self.auth_error = None;
         if self.password_input.is_empty() {
-            self.auth_error = Some(t!("Master Password nu poate fi goala.").into());
+            self.auth_error = Some(t!("Parola principală nu poate fi goală.").into());
             return;
         }
         if self.password_input != self.confirm_password_input {
@@ -1814,8 +1855,7 @@ impl UmbraGuiApp {
             None
         } else {
             if self.decoy_password_input == self.password_input {
-                self.auth_error =
-                    Some(t!("Parola Decoy trebuie sa fie diferita de parola reala.").into());
+                self.auth_error = Some(t!("Parola alternativă trebuie să fie diferită de parola principală.").into());
                 return;
             }
             Some(self.decoy_password_input.as_bytes())
@@ -1891,9 +1931,9 @@ impl UmbraGuiApp {
             let secure = self.secure_entry_active();
             if !secure {
                 ui.label(t!("Parolă principală:"));
-                secret_field(ui, "password_input", &mut self.password_input, 300.0, false);
+                secret_field(ui, "password_input", &mut self.password_input, 300.0, false, t!("Parolă principală:"));
                 ui.label(t!("Confirmă parola:"));
-                secret_field(ui, "confirm_password_input", &mut self.confirm_password_input, 300.0, false);
+                secret_field(ui, "confirm_password_input", &mut self.confirm_password_input, 300.0, false, t!("Confirmă parola principală:"));
             }
             ui.add_enabled(
                 self.tpm2_available,
@@ -1932,21 +1972,18 @@ impl UmbraGuiApp {
         }
 
         ui.label(t!("Lipește (Ctrl+V) oricare două dintre cele trei coduri de recuperare, câte unul în fiecare câmp, în orice ordine:"));
-        ui.add(
-            egui::TextEdit::singleline(&mut self.recover_code_1)
-                .hint_text(t!("Primul cod (întreg)"))
-                .desired_width(ui.available_width()),
-        );
-        ui.add(
-            egui::TextEdit::singleline(&mut self.recover_code_2)
-                .hint_text(t!("Al doilea cod (întreg, altul decât primul)"))
-                .desired_width(ui.available_width()),
-        );
+        let width = ui.available_width();
+        for (code, name) in [
+            (&mut self.recover_code_1, t!("Primul cod (întreg)")),
+            (&mut self.recover_code_2, t!("Al doilea cod (întreg, altul decât primul)")),
+        ] {
+            field(ui, egui::TextEdit::singleline(code).hint_text(name).desired_width(width), name);
+        }
         let v1 = vault_v2::is_v1_code(&self.recover_code_1);
         if v1 {
             ui.label(t!("Coduri vechi (seif v1): este necesară și parola principală."));
             if !self.secure_entry_active() {
-                secret_field(ui, "password_input", &mut self.password_input, 300.0, false);
+                secret_field(ui, "password_input", &mut self.password_input, 300.0, false, t!("Parolă principală:"));
             }
             ui.checkbox(
                 &mut self.recover_reseal_tpm,
@@ -1987,6 +2024,8 @@ impl UmbraGuiApp {
                 self.recover_code_1.zeroize();
                 self.recover_code_2.zeroize();
                 self.recovery_pending = Some(vault);
+                // "The vault was locked" is no longer true; an error still is.
+                self.status_banner = self.status_banner.take().filter(|(_, bad)| *bad);
                 self.last_activity = Instant::now();
             }
             Err(e) => self.auth_error = Some(e),
@@ -2247,7 +2286,7 @@ impl UmbraGuiApp {
                                 ui.add_space(10.0);
                                 // An X drawn with lines (the font has no such sign).
                                 let (rect, resp) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::click());
-                                let resp = resp.on_hover_text(t!("Închide mesajul")).on_hover_cursor(egui::CursorIcon::PointingHand);
+                                let resp = named(resp, t!("Închide mesajul")).on_hover_text(t!("Închide mesajul")).on_hover_cursor(egui::CursorIcon::PointingHand);
                                 let c = rect.center();
                                 let r = 6.0;
                                 let stroke = egui::Stroke::new(2.0_f32, if resp.hovered() { edge } else { text });
@@ -2294,12 +2333,12 @@ impl UmbraGuiApp {
             // A new id at each opening, so it opens again in the middle of the window.
             egui::Window::new("Import")
                 .id(egui::Id::new(("import_window", self.import_window_seq)))
-                .open(&mut open)
-                .collapsible(false)
+                .title_bar(false)
                 .pivot(egui::Align2::CENTER_CENTER)
                 .default_pos(ctx.screen_rect().center())
                 .default_size([680.0, 560.0])
                 .show(ctx, |ui| {
+                    open = !close_x(ui);
                     egui::ScrollArea::vertical()
                         .auto_shrink([false, false])
                         .show(ui, |ui| self.render_import_tab(ui));
@@ -2348,11 +2387,8 @@ impl UmbraGuiApp {
         if self.show_new_folder {
             ui.horizontal(|ui| {
                 ui.label(t!("Dosar nou:"));
-                let field = ui.add(
-                    egui::TextEdit::singleline(&mut self.new_folder_name)
-                        .hint_text(t!("ex. Bănci, Serviciu, Personal"))
-                        .desired_width(240.0),
-                );
+                let edit = egui::TextEdit::singleline(&mut self.new_folder_name).hint_text(t!("ex. Bănci, Serviciu, Personal"));
+                let field = field(ui, edit.desired_width(240.0), t!("Dosar nou:"));
                 if std::mem::take(&mut self.focus_new_folder) {
                     field.request_focus();
                 }
@@ -2477,12 +2513,9 @@ impl UmbraGuiApp {
                         } else {
                             ui.label(egui::RichText::new(t!("Lipește aici codul din locul unde l-ai păstrat (Ctrl+V):")).size(15.0));
                             ui.add_space(6.0);
-                            ui.add(
-                                egui::TextEdit::singleline(&mut c.input)
-                                    .hint_text(t!("Lipește codul aici"))
-                                    .font(egui::FontId::monospace(18.0))
-                                    .desired_width(ui.available_width()),
-                            );
+                            let edit = egui::TextEdit::singleline(&mut c.input).hint_text(t!("Lipește codul aici")).font(egui::FontId::monospace(18.0));
+                            let width = ui.available_width();
+                            field(ui, edit.desired_width(width), t!("Lipește codul aici"));
                             ui.add_space(12.0);
                             ui.horizontal(|ui| {
                                 let last = current + 1 >= total;
@@ -2627,7 +2660,7 @@ impl UmbraGuiApp {
     /// The group being renamed, as a field in its place in the list: Enter saves, Esc gives up.
     fn rename_folder_row(&mut self, ui: &mut egui::Ui) {
         let Some((old, name)) = self.rename_folder.as_mut() else { return };
-        let field = ui.add(egui::TextEdit::singleline(name).char_limit(96).desired_width(f32::INFINITY));
+        let field = field(ui, egui::TextEdit::singleline(name).char_limit(96).desired_width(f32::INFINITY), t!("Dosar"));
         if std::mem::take(&mut self.focus_rename) {
             field.request_focus();
         }
@@ -2738,12 +2771,11 @@ impl UmbraGuiApp {
                                 Some(name) => tf!("Șterge dosarul „{name}” cu elementele din el", name = show(name)),
                                 None => t!("Alege întâi un dosar din listă").to_owned(),
                             };
-                            if self.small_icon_button(ui, Icon::FolderDelete, folder.is_some()).on_hover_text(tip).clicked() {
+                            if self.small_icon_button(ui, Icon::FolderDelete, &tip, folder.is_some()).clicked() {
                                 self.ask_delete_folder();
                             }
                             if self
-                                .small_icon_button(ui, Icon::FolderNew, true)
-                                .on_hover_text(t!("Dosar nou"))
+                                .small_icon_button(ui, Icon::FolderNew, t!("Dosar nou"), true)
                                 .clicked()
                             {
                                 self.ask_new_folder();
@@ -2790,7 +2822,7 @@ impl UmbraGuiApp {
                                     ui.close_menu();
                                 }
                             });
-                            if selected && pencil_button(ui).on_hover_text(t!("Redenumește dosarul")).clicked() {
+                            if selected && named(pencil_button(ui), t!("Redenumește dosarul")).on_hover_text(t!("Redenumește dosarul")).clicked() {
                                 rename = true;
                             }
                         });
@@ -2806,6 +2838,7 @@ impl UmbraGuiApp {
             .frame(egui::Frame::none().inner_margin(egui::Margin::symmetric(10.0, 4.0)))
             .show_inside(ui, |ui| {
                 if detail {
+                    let editing = self.edit_mode;
                     // As tall as the box (measured on the last frame), at most 80% of the room;
                     // the table gets the rest. A taller box scrolls.
                     let height = ui.available_height();
@@ -2817,14 +2850,16 @@ impl UmbraGuiApp {
                         .exact_height(panel_height)
                         .frame(egui::Frame::none().inner_margin(egui::Margin { left: 0.0, right: 0.0, top: 8.0, bottom: 4.0 }))
                         .show_inside(ui, |ui| {
+                            if editing {
+                                content = self.render_entry_editor(ui, 760.0);
+                                return;
+                            }
                             content = egui::ScrollArea::vertical()
                                 .id_salt("vault_detail")
                                 .auto_shrink([false, false])
                                 .show(ui, |ui| {
                                     tools_views::centred(ui, 760.0, |ui| {
-                                        if self.edit_mode {
-                                            self.render_entry_editor(ui);
-                                        } else if let Some(sec) = self.active_secret.clone() {
+                                        if let Some(sec) = self.active_secret.clone() {
                                             self.render_entry_card(ui, &sec, &folders);
                                         }
                                     });
@@ -3159,7 +3194,48 @@ impl UmbraGuiApp {
     }
 
     /// "Intrare nouă" and "Editează": the same card as the entry, with the fields aligned.
-    fn render_entry_editor(&mut self, ui: &mut egui::Ui) {
+    ///
+    /// The fields scroll; "Salvează" and "Anulează" stay under them, always in sight. Returns the
+    /// height the whole form would like.
+    fn render_entry_editor(&mut self, ui: &mut egui::Ui, width: f32) -> f32 {
+        /// The row with "Salvează" and "Anulează", under the box.
+        const ACTIONS: f32 = 46.0;
+        let room = (ui.available_height() - ACTIONS).max(64.0);
+        let mut close_now = false;
+        let content = egui::ScrollArea::vertical()
+            .id_salt("entry_editor")
+            .max_height(room)
+            .auto_shrink([false, true])
+            .show(ui, |ui| tools_views::centred(ui, width, |ui| close_now = self.entry_editor_box(ui)))
+            .content_size
+            .y;
+        let (mut save, mut cancel) = (false, false);
+        tools_views::centred(ui, width, |ui| {
+            ui.add_space(8.0);
+            // While Umbra asks about unsaved changes, its own buttons answer.
+            ui.add_enabled_ui(self.close_ask.is_none(), |ui| {
+                ui.horizontal(|ui| {
+                    let wide = egui::vec2(140.0, 30.0);
+                    save = ui.add_sized(wide, egui::Button::new(t!("✔ Salvează"))).clicked();
+                    cancel = ui.add_sized(wide, egui::Button::new(t!("Anulează"))).clicked();
+                });
+            });
+        });
+        if self.close_ask.is_some() {
+            return content + ACTIONS;
+        }
+        if close_now {
+            self.close_box();
+        } else if save {
+            self.save_draft(ui.ctx());
+        } else if cancel {
+            self.close_editor(ui.ctx());
+        }
+        content + ACTIONS
+    }
+
+    /// The box with the fields. True when its X was pressed.
+    fn entry_editor_box(&mut self, ui: &mut egui::Ui) -> bool {
         const BUTTON: egui::Vec2 = egui::vec2(96.0, 26.0);
         let mut folders = self
             .vault
@@ -3173,8 +3249,6 @@ impl UmbraGuiApp {
         {
             folders.push(self.draft_cat.clone());
         }
-        let mut save = false;
-        let mut cancel = false;
         let mut close_now = false;
         let boxed = card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width().min(640.0));
@@ -3217,7 +3291,7 @@ impl UmbraGuiApp {
                     }
 
                     card_label(ui, t!("Titlu"));
-                    ui.add(egui::TextEdit::singleline(&mut self.draft_title).desired_width(field_width));
+                    field(ui, egui::TextEdit::singleline(&mut self.draft_title).desired_width(field_width), t!("Titlu"));
                     ui.label("");
                     ui.end_row();
 
@@ -3230,8 +3304,9 @@ impl UmbraGuiApp {
                     let with_account = kind.web && !self.draft_sign_in.is_empty();
 
                     if let Some(user) = kind.user {
-                        card_label(ui, if with_account { t!("Adresa de mail") } else { user });
-                        ui.add(egui::TextEdit::singleline(&mut self.draft_user).desired_width(field_width));
+                        let name = if with_account { t!("Adresa de mail") } else { user };
+                        card_label(ui, name);
+                        field(ui, egui::TextEdit::singleline(&mut self.draft_user).desired_width(field_width), name);
                         if with_account {
                             ui.label("");
                         } else if kind.web
@@ -3249,7 +3324,7 @@ impl UmbraGuiApp {
 
                     if let Some(password) = kind.password.filter(|_| !with_account) {
                         card_label(ui, password);
-                        secret_field(ui, "draft_pass", &mut self.draft_pass, field_width, self.draft_reveal);
+                        secret_field(ui, "draft_pass", &mut self.draft_pass, field_width, self.draft_reveal, password);
                         ui.horizontal(|ui| {
                             if ui.add_sized(BUTTON, egui::Button::new(t!("Generează"))).clicked() {
                                 self.draft_pass.set(&generate_password(24, true, true, true, true));
@@ -3264,9 +3339,9 @@ impl UmbraGuiApp {
                         card_label(ui, f.label);
                         let reveal = !f.secret || self.draft_reveal;
                         if f.lines {
-                            secret_lines_field(ui, &format!("draft_field_{i}"), value, field_width, reveal);
+                            secret_lines_field(ui, &format!("draft_field_{i}"), value, field_width, reveal, f.label);
                         } else {
-                            secret_field(ui, &format!("draft_field_{i}"), value, field_width, reveal);
+                            secret_field(ui, &format!("draft_field_{i}"), value, field_width, reveal, f.label);
                         }
                         ui.horizontal(|ui| {
                             if f.secret && kind.password.is_none() && i == kind.fields.iter().position(|g| g.secret).unwrap_or(0) {
@@ -3298,11 +3373,7 @@ impl UmbraGuiApp {
                     }
 
                     card_label(ui, t!("Adresă"));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.draft_url)
-                            .hint_text("https://…")
-                            .desired_width(field_width),
-                    );
+                    field(ui, egui::TextEdit::singleline(&mut self.draft_url).hint_text("https://…").desired_width(field_width), t!("Adresă"));
                     if umbra_win::web_address(&self.draft_url).is_some()
                         && ui
                             .add_sized(BUTTON, egui::Button::new(t!("Deschide")))
@@ -3343,33 +3414,18 @@ impl UmbraGuiApp {
             card_label(ui, kind.notes);
             // Notes keep egui's editor (several lines, a cursor anywhere), without its undo
             // history: the snapshots it holds are dropped every frame, and freed memory is wiped.
-            egui::TextEdit::multiline(&mut *self.draft_notes)
+            let notes = egui::TextEdit::multiline(&mut *self.draft_notes)
                 .id(notes_editor_id())
                 .desired_width(f32::INFINITY)
                 .desired_rows(if self.draft_kind == EntryKind::Note { 12 } else { 4 })
                 .show(ui);
+            called(notes.response, kind.notes);
             forget_editor_history(ui.ctx(), notes_editor_id());
-
-            ui.add_space(14.0);
-            ui.separator();
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                let wide = egui::vec2(140.0, 30.0);
-                save = ui.add_sized(wide, egui::Button::new(t!("✔ Salvează"))).clicked();
-                cancel = ui.add_sized(wide, egui::Button::new(t!("Anulează"))).clicked();
-            });
         });
         if self.close_ask.is_some() {
             self.render_close_ask(ui, boxed.response.rect);
-            return;
         }
-        if close_now {
-            self.close_box();
-        } else if save {
-            self.save_draft(ui.ctx());
-        } else if cancel {
-            self.close_editor(ui.ctx());
-        }
+        close_now
     }
 
     /// Saves the entry being edited (or the new one), encrypted, then shows it.
@@ -3386,12 +3442,14 @@ impl UmbraGuiApp {
         }
         let now = Utc::now().timestamp();
         let saved_folder = self.draft_cat.clone();
-        let id = self.selected_id.clone().unwrap_or_else(|| {
-            format!(
-                "e_{}",
-                hex::encode(random_array::<4>().unwrap_or([0x11; 4]))
-            )
-        });
+        let Some(vault) = self.vault.as_ref() else { return };
+        let id = match self.selected_id.clone().map_or_else(|| vault.new_id("e"), Ok) {
+            Ok(id) => id,
+            Err(e) => {
+                self.status_banner = Some((tf!("Elementul nu a putut fi salvat: {e}"), true));
+                return;
+            }
+        };
         // The 2FA code of an element made in Pro stays as it is.
         let editing = self.selected_id.as_ref().and(self.active_secret.as_ref());
         let totp = editing.and_then(|s| s.totp.clone());
@@ -3478,7 +3536,7 @@ impl UmbraGuiApp {
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.strong("KeePass (.kdbx v3/v4)");
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.import_kdbx_path).desired_width(300.0));
+                field(ui, egui::TextEdit::singleline(&mut self.import_kdbx_path).desired_width(300.0), "KeePass (.kdbx v3/v4)");
                 if ui.button(t!("Alege .kdbx")).clicked() {
                     if let Some(p) = rfd::FileDialog::new()
                         .add_filter("KeePass", &["kdbx"])
@@ -3490,9 +3548,7 @@ impl UmbraGuiApp {
             });
             ui.horizontal(|ui| {
                 ui.label(t!("Fișier-cheie KeePass (opțional):"));
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.import_kdbx_keyfile).desired_width(240.0),
-                );
+                field(ui, egui::TextEdit::singleline(&mut self.import_kdbx_keyfile).desired_width(240.0), t!("Fișier-cheie KeePass (opțional):"));
                 if ui.button(t!("Alege cheia...")).clicked() {
                     if let Some(p) = rfd::FileDialog::new().pick_file() {
                         self.import_kdbx_keyfile = p.to_string_lossy().into_owned();
@@ -3501,7 +3557,7 @@ impl UmbraGuiApp {
             });
             ui.horizontal(|ui| {
                 ui.label(t!("Parola .kdbx:"));
-                secret_field(ui, "import_kdbx_pass", &mut self.import_kdbx_pass, 220.0, false);
+                secret_field(ui, "import_kdbx_pass", &mut self.import_kdbx_pass, 220.0, false, t!("Parola .kdbx:"));
                 if ui.button(t!("Importă KDBX")).clicked() {
                     let p = PathBuf::from(self.import_kdbx_path.trim());
                     // The import protocol takes a `String`; it is wiped when freed.
@@ -3533,7 +3589,7 @@ impl UmbraGuiApp {
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.strong(t!("Fișier CSV sau KeePass XML"));
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.import_text_path).desired_width(300.0));
+                field(ui, egui::TextEdit::singleline(&mut self.import_text_path).desired_width(300.0), t!("Fișier CSV sau KeePass XML"));
                 if ui.button(t!("Alege CSV/XML")).clicked() {
                     if let Some(p) = rfd::FileDialog::new()
                         .add_filter("CSV/XML", &["csv", "xml"])
@@ -3618,7 +3674,7 @@ impl UmbraGuiApp {
                 }
                 if self.import_firefox_ask_in_window {
                     ui.label(t!("Parola principală Firefox:"));
-                    secret_field(ui, "import_firefox_pass", &mut self.import_firefox_pass, 180.0, false);
+                    secret_field(ui, "import_firefox_pass", &mut self.import_firefox_pass, 180.0, false, t!("Parola principală Firefox:"));
                 }
                 if ui.button(t!("Importă din Firefox")).clicked() {
                     let profile = profiles[self.import_firefox_choice].clone();
@@ -3957,7 +4013,7 @@ mod tests {
     pub(super) fn app_with_entry() -> (UmbraGuiApp, PathBuf) {
         let dir = std::env::temp_dir().join(format!(
             "umbra_gui_test_{}",
-            hex::encode(random_array::<6>().unwrap())
+            hex::encode(umbra_crypto::random_array::<6>().unwrap())
         ));
         let path = dir.join("vault.dat");
         vault_v2::create_vault_v2(vault_v2::CreateV2Params {
@@ -4083,6 +4139,273 @@ mod tests {
         assert_eq!(press(&mut app, ctrl_b), None);
         app.vault = None;
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// SEC-32: a program that holds the clipboard open does not make Umbra forget that a
+    /// password is on it. The clipboard here is a pretended one: the real one is the person's.
+    #[test]
+    fn a_busy_clipboard_is_emptied_later() {
+        use umbra_win::ClipboardClear::{Busy, Cleared, ReplacedByOther};
+        let ctx = egui::Context::default();
+        let mut app = UmbraGuiApp::new();
+        let due = |app: &mut UmbraGuiApp| app.clipboard_clear_at = Some(Instant::now());
+        app.clipboard_seq = Some(7);
+        app.clipboard_busy_since = Some(Instant::now() - Duration::from_secs(11));
+        due(&mut app);
+        app.clipboard_tick_with(&ctx, |_| Busy);
+        assert_eq!((app.clipboard_seq, app.clipboard_clear_at.is_some()), (Some(7), true), "given up");
+        assert!(app.status_banner.take().is_some_and(|(_, bad)| bad), "nothing said");
+        due(&mut app);
+        app.clipboard_tick_with(&ctx, |_| Busy);
+        assert!(app.status_banner.is_none(), "said again and again");
+
+        app.clear_clipboard_with(|_| Busy);
+        assert_eq!((app.clipboard_seq, app.clipboard_clear_at.is_some()), (Some(7), true), "given up by the lock");
+        due(&mut app);
+        app.clipboard_tick_with(&ctx, |seq| if seq == 7 { Cleared } else { ReplacedByOther });
+        assert_eq!((app.clipboard_seq, app.clipboard_clear_at.is_some()), (None, false));
+        assert!(app.status_banner.take().is_some_and(|(_, bad)| !bad));
+    }
+
+    /// SEC-50: a new element never takes the place of another.
+    #[test]
+    fn a_new_element_has_a_long_id() {
+        let ctx = egui::Context::default();
+        let (mut app, dir) = app_with_entry();
+        app.start_new_entry();
+        app.draft_title = "Nou".into();
+        app.draft_pass.set("o parola noua");
+        app.save_draft(&ctx);
+        only_long_id_beside_the_first(app, dir);
+    }
+
+    fn only_long_id_beside_the_first(mut app: UmbraGuiApp, dir: PathBuf) {
+        let ids: Vec<String> = app.vault.take().unwrap().entries().iter().map(|e| e.id.clone()).collect();
+        let _ = std::fs::remove_dir_all(dir);
+        assert_eq!(ids.len(), 2);
+        let new = ids.iter().find(|id| *id != "e_test").unwrap();
+        assert!(new.split_once('_').unwrap().1.len() >= 32, "{new}");
+    }
+
+    /// A new vault without a password, or with the same one twice: said in the words used by
+    /// the rest of the window.
+    #[test]
+    fn a_new_vault_says_what_its_passwords_lack() {
+        let mut app = UmbraGuiApp::new();
+        app.try_create();
+        assert_eq!(app.auth_error.as_deref(), Some("Parola principală nu poate fi goală."));
+        app.password_input.set("o parola");
+        app.confirm_password_input.set("o parola");
+        app.decoy_password_input.set("o parola");
+        app.try_create();
+        assert_eq!(app.auth_error.as_deref(), Some("Parola alternativă trebuie să fie diferită de parola principală."));
+    }
+
+    /// The codes opened the vault: "the vault was locked" is no longer true, so it goes. An
+    /// error stays (for example a password left on the clipboard).
+    #[test]
+    fn codes_that_open_the_vault_take_away_the_old_news() {
+        let dir = std::env::temp_dir().join(format!(
+            "umbra_gui_test_{}",
+            hex::encode(umbra_crypto::random_array::<6>().unwrap())
+        ));
+        let path = dir.join("vault.dat");
+        let kit = vault_v2::create_vault_v2(vault_v2::CreateV2Params {
+            path: &path,
+            total_blocks: 512,
+            password: b"parola test",
+            keyfile: None,
+            decoy_password: None,
+            use_tpm: false,
+            profile: KdfProfile::TestOnly,
+        })
+        .unwrap();
+        let codes: Vec<String> = PrintableKit::from_kit(kit)
+            .unwrap()
+            .codes
+            .iter()
+            .map(|(_, groups)| groups.iter().map(|g| g.as_str()).collect::<Vec<_>>().join("-"))
+            .collect();
+        let mut left = Vec::new();
+        for old in [("Seiful a fost blocat.", false), ("Clipboardul e ocupat.", true)] {
+            let mut app = UmbraGuiApp::new();
+            app.vault_path_str = path.to_string_lossy().into_owned();
+            app.recover_code_1 = codes[0].clone().into();
+            app.recover_code_2 = codes[1].clone().into();
+            app.status_banner = Some((old.0.into(), old.1));
+            app.try_recover_v2();
+            assert!(app.recovery_pending.is_some(), "{:?}", app.auth_error);
+            left.push(app.status_banner.take().map(|(text, _)| text));
+        }
+        let _ = std::fs::remove_dir_all(dir);
+        assert_eq!(left, [None, Some("Clipboardul e ocupat.".to_owned())]);
+    }
+
+    /// The smallest window Umbra can have.
+    const SMALLEST: egui::Rect = egui::Rect { min: egui::Pos2::ZERO, max: egui::pos2(1000.0, 600.0) };
+
+    /// Draws the open vault in the smallest window; the last frame, after the sizes settled.
+    fn drawn(app: &mut UmbraGuiApp, ctx: &egui::Context, events: Vec<egui::Event>) -> egui::FullOutput {
+        let input = |events| egui::RawInput { screen_rect: Some(SMALLEST), events, ..Default::default() };
+        let mut out = ctx.run(input(events), |ctx| app.render_main_ui(ctx));
+        for _ in 0..4 {
+            out = ctx.run(input(Vec::new()), |ctx| app.render_main_ui(ctx));
+        }
+        out
+    }
+
+    /// Where a text is drawn whole, not cut by what scrolls.
+    fn seen(out: &egui::FullOutput, text: &str) -> Option<egui::Rect> {
+        out.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == text => {
+                let rect = egui::Rect::from_min_size(t.pos, t.galley.size());
+                (s.clip_rect.contains_rect(rect) && SMALLEST.contains_rect(rect)).then_some(rect)
+            }
+            _ => None,
+        })
+    }
+
+    /// "Salvează" is in sight in the smallest window, and
+    /// a click on it saves.
+    #[test]
+    fn save_is_always_in_sight() {
+        let (mut app, dir) = app_with_entry();
+        let mut wrong = Vec::new();
+        for place in ["lista"] {
+            let ctx = egui::Context::default();
+            app.select_entry("e_test");
+            app.start_edit_current();
+            app.draft_title.clear();
+            app.status_banner = None;
+            let out = drawn(&mut app, &ctx, Vec::new());
+            let (Some(save), Some(_)) = (seen(&out, "✔ Salvează"), seen(&out, "Anulează")) else {
+                wrong.push(format!("{place}: nu se vede"));
+                continue;
+            };
+            let button = |pressed| egui::Event::PointerButton {
+                pos: save.center(),
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            drawn(&mut app, &ctx, vec![egui::Event::PointerMoved(save.center())]);
+            drawn(&mut app, &ctx, vec![button(true)]);
+            drawn(&mut app, &ctx, vec![button(false)]);
+            if app.status_banner.as_ref().map(|(text, _)| text.as_str()) != Some("Introdu un nume pentru element.") {
+                wrong.push(format!("{place}: apăsat, nu salvează"));
+            }
+        }
+        app.vault = None;
+        let _ = std::fs::remove_dir_all(dir);
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
+    /// The names a screen reader gets, and how many things that can be pressed have none.
+    fn names(out: &egui::FullOutput) -> (Vec<String>, Vec<String>) {
+        let update = out.platform_output.accesskit_update.as_ref().expect("no accessibility tree");
+        let (mut named, mut nameless) = (Vec::new(), Vec::new());
+        for (_, node) in &update.nodes {
+            if let Some(name) = node.name() {
+                named.push(name.to_owned());
+            } else if (node.default_action_verb() == Some(egui::accesskit::DefaultActionVerb::Click)
+                || matches!(node.role(), egui::accesskit::Role::TextInput | egui::accesskit::Role::MultilineTextInput))
+                // Not the bars that scroll, nor a whole window or box.
+                && node.bounds().is_some_and(|b| b.width() > 3.0 && b.height() > 3.0 && b.height() < 300.0)
+            {
+                nameless.push(format!("{:?} {:?}", node.role(), node.bounds()));
+            }
+        }
+        (named, nameless)
+    }
+
+    /// Every icon drawn by hand has a name for screen readers, in every menu.
+    #[test]
+    fn every_icon_has_a_name_for_screen_readers() {
+        let (mut app, dir) = app_with_entry();
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        app.select_entry("e_test");
+        app.selected_folder = Some("General".into());
+        app.search_query = "te".into();
+        let mut wrong = Vec::new();
+        for menu in MenuGroup::ALL {
+            app.menu = menu;
+            let (named, nameless) = names(&drawn(&mut app, &ctx, Vec::new()));
+            for name in ["Căutare", "Info", "Setări", "Blocare", "Ieșire", "Dosar nou", "Închide caseta", "Golește căutarea", "Test"] {
+                if !named.iter().any(|n| n == name) {
+                    wrong.push(format!("{}: lipsește „{name}”", menu.name()));
+                }
+            }
+            wrong.extend(nameless.into_iter().map(|n| format!("{}: fără nume {n}", menu.name())));
+        }
+        app.status_banner = Some(("Un mesaj".into(), true));
+        let (named, _) = names(&drawn(&mut app, &ctx, Vec::new()));
+        if !named.iter().any(|n| n == "Închide mesajul") {
+            wrong.push("mesajul: X-ul nu are nume".into());
+        }
+        let input = egui::RawInput { screen_rect: Some(SMALLEST), ..Default::default() };
+        let (named, _) = names(&ctx.run(input, |ctx| app.render_title_bar(ctx)));
+        for name in ["Minimizează", "Maximizează", "Închide"] {
+            if !named.iter().any(|n| n == name) {
+                wrong.push(format!("bara de titlu: lipsește „{name}”"));
+            }
+        }
+        app.vault = None;
+        let _ = std::fs::remove_dir_all(dir);
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// The same on every screen of the tools: nothing that can be pressed or written in is
+    /// without a name, and a password is never given instead of one.
+    #[test]
+    fn every_screen_has_names_for_screen_readers() {
+        let (mut app, dir) = app_with_entry();
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        app.mp_current.set("nu-se-spune");
+        let mut wrong = Vec::new();
+        for tab in [
+            NavTab::Vault,
+            NavTab::Generator,
+            NavTab::Security,
+            NavTab::MasterPassword,
+            NavTab::Chip,
+            NavTab::Backups,
+            NavTab::Settings,
+        ] {
+            app.active_tab = tab;
+            let (named, nameless) = names(&drawn(&mut app, &ctx, Vec::new()));
+            wrong.extend(nameless.into_iter().map(|n| format!("{tab:?}: fără nume {n}")));
+            if named.iter().any(|n| n.contains("nu-se-spune")) {
+                wrong.push(format!("{tab:?}: parola se spune"));
+            }
+        }
+        app.active_tab = NavTab::Vault;
+        app.open_guide();
+        let (_, nameless) = names(&drawn(&mut app, &ctx, Vec::new()));
+        wrong.extend(nameless.into_iter().map(|n| format!("ghidul: fără nume {n}")));
+        app.guide = None;
+        app.start_new_entry();
+        let (named, nameless) = names(&drawn(&mut app, &ctx, Vec::new()));
+        wrong.extend(nameless.into_iter().map(|n| format!("element nou: fără nume {n}")));
+        if !named.iter().any(|n| n == "Parolă") {
+            wrong.push("element nou: câmpul parolei nu are nume".into());
+        }
+        app.close_editor(&ctx);
+        app.show_new_folder = true;
+        app.show_import = true;
+        let (_, nameless) = names(&drawn(&mut app, &ctx, Vec::new()));
+        wrong.extend(nameless.into_iter().map(|n| format!("import: fără nume {n}")));
+        app.panic_lock();
+        let screen = || egui::RawInput { screen_rect: Some(SMALLEST), ..Default::default() };
+        for mode in [AuthMode::Unlock, AuthMode::Create, AuthMode::Recover] {
+            app.set_auth_mode(mode);
+            let _ = ctx.run(screen(), |ctx| app.render_auth_ui(ctx));
+            let (_, nameless) = names(&ctx.run(screen(), |ctx| app.render_auth_ui(ctx)));
+            wrong.extend(nameless.into_iter().map(|n| format!("{mode:?}: fără nume {n}")));
+        }
+        let _ = std::fs::remove_dir_all(dir);
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 }
 /// When Ctrl is held but egui did not see it: the letters become what Ctrl+letter means.

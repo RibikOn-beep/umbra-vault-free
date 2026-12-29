@@ -334,3 +334,21 @@ fn protected_key_round_trips() {
     assert!(protection.locked_in_ram, "VirtualLock failed");
     assert!(protection.encrypted_in_ram, "CryptProtectMemory failed");
 }
+
+#[test]
+fn the_revision_changes_with_an_edit_that_keeps_the_count_and_the_latest_date() {
+    let path = temp_vault_path("revision");
+    let creds = || UnlockCredentials { password: b"rev", keyfile_hash: None, tpm_secret: None, profile: KdfProfile::TestOnly };
+    create_container(CreateContainerOptions { path: &path, total_blocks: 512, hidden_creds: creds(), decoy_creds: None }).unwrap();
+    let mut vault = open_container(&path, &creds()).unwrap();
+    let mut old = sample_entry("vechi", "Vechi", "a");
+    old.updated_at -= 100;
+    vault.upsert_entry(old.clone()).unwrap();
+    vault.upsert_entry(sample_entry("nou", "Nou", "b")).unwrap();
+    let before = vault.revision();
+    old.notes = SecretString::new("alta nota");
+    vault.upsert_entry(old).unwrap();
+    assert_ne!(vault.revision(), before);
+    drop(vault);
+    let _ = fs::remove_file(&path);
+}

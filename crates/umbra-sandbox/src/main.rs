@@ -15,6 +15,10 @@ use umbra_sandbox::protocol::{
 };
 use zeroize::Zeroizing;
 
+/// Freed memory is wiped: the files and what is read from them hold passwords.
+#[global_allocator]
+static ALLOCATOR: umbra_win::WipingAllocator = umbra_win::WipingAllocator;
+
 fn fail(code: i32, message: &str) -> ! {
     eprintln!("{message}");
     std::process::exit(code);
@@ -26,6 +30,7 @@ fn main() {
         eprintln!("{}", tf!("Umbra Importer este un serviciu intern folosit de aplicația UmbraVault. Deschide umbra.exe și folosește fila Import."));
         return;
     }
+    umbra_win::no_crash_reports();
     let _ = umbra_win::apply_process_hardening();
     let _ = umbra_win::restrict_process_access();
 
