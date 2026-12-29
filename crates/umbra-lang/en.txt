@@ -328,8 +328,8 @@
 > Backups made earlier open with the old password.
 =* Cip și recuperare
 > Chip and recovery
-=* Seiful poate fi legat de cipul de securitate al calculatorului (TPM): copiat pe alt calculator, nu se deschide cu parola. Codurile de recuperare sunt calea ta de rezervă, pe orice calculator.
-> The vault can be bound to the computer's security chip (TPM): copied to another computer, it does not open with the password. The recovery codes are your way back in, on any computer.
+=* TPM 2.0 este un cip de securitate integrat în multe calculatoare moderne. Umbra Vault îl poate folosi pentru a lega seiful de calculatorul tău, adăugând un nivel suplimentar de protecție.
+> TPM 2.0 is a security chip built into many modern computers. Umbra Vault can use it to bind the vault to your computer, adding an extra level of protection.
 =* Deschizi seiful cu codurile
 > Opening the vault with the codes
 =* În fereastra de deblocare, apasă „Recuperare cu codurile”.
@@ -344,12 +344,102 @@
 > Press “Make a new set of codes”. The old ones no longer work after that.
 =* Notează fiecare cod și ține-le în locuri diferite, nu în calculator.
 > Write down each code and keep them in different places, not on the computer.
-=* Înainte de o actualizare de BIOS sau Secure Boot
+=* IMPORTANT: codurile de recuperare
+> IMPORTANT: the recovery codes
+=* Nu le păstra doar pe calculator. Dacă el se strică sau e furat, pierzi și codurile. Ține-le în afara lui, în locuri sigure și separate: pe hârtie sau pe un stick.
+> Do not keep them only on the computer. If it breaks or is stolen, you lose the codes too. Keep them away from it, in safe, separate places: on paper or on a USB stick.
+=* Nu sunt parola principală. Parola o scrii la fiecare deschidere; codurile le folosești doar la nevoie, câte două din cele trei. Ai nevoie și de ea, și de ele.
+> They are not the master password. You type the password at every opening; the codes are used only when needed, any two of the three. You need both the password and the codes.
+=* Dacă le pierzi, s-ar putea să nu mai poți intra în seif, iar Umbra nu ți le poate spune din nou. Cât seiful se deschide cu parola, fă altele: „Fă un set nou de coduri”.
+> If you lose them, you may no longer be able to get into the vault, and Umbra cannot tell them to you again. While the vault still opens with the password, make new ones: “Make a new set of codes”.
+=* De fiecare dată când deschizi seiful cu codurile, primești trei coduri noi. Notează-le pe loc: cele vechi nu mai merg.
+> Every time you open the vault with the codes, you get three new codes. Write them down at once: the old ones no longer work.
+=* Pe scurt, seiful va putea fi deschis în mod obișnuit cu parola principală, dar anumite schimbări ale calculatorului pot necesita o confirmare suplimentară, folosind codurile de recuperare.
+> In short, the vault still opens with the master password as usual, but certain changes to the computer may need an extra confirmation, with the recovery codes.
+=* Activezi protecția la crearea unui seif nou
+> Turning the protection on for a new vault
+=* Apasă „Seif nou” și alege parola principală.
+> Press “New vault” and choose the master password.
+=* Lasă bifată opțiunea „Leagă seiful de cipul TPM 2.0 al acestui calculator”.
+> Leave “Bind the vault to this computer's TPM 2.0 chip” ticked.
+=* Apasă „Creează seiful și deschide-l”.
+> Press “Create the vault and open it”.
+=* Umbra îți va afișa trei coduri de recuperare. Salvează-le cu grijă, în locuri sigure, în afara calculatorului. Sunt esențiale dacă se schimbă configurația de securitate sau dacă vrei să muți seiful pe alt calculator. Codurile sunt afișate o singură dată.
+> Umbra shows you three recovery codes. Save them carefully, in safe places, away from the computer. They are essential if the security configuration changes or if you want to move the vault to another computer. The codes are shown only once.
+=* Activezi protecția pentru un seif existent
+> Turning the protection on for an existing vault
+=* Dacă ai deja un seif creat, poți activa protecția TPM fără să creezi altul.
+> If you already have a vault, you can turn the TPM protection on without making another one.
+=* Introdu două dintre cele trei coduri de recuperare și apasă „Deschide cu codurile”.
+> Enter two of the three recovery codes and press “Open with the codes”.
+=* Alege dacă păstrezi parola principală actuală sau setezi una nouă.
+> Choose whether you keep the current master password or set a new one.
+=* Lasă bifată opțiunea de legare la cipul TPM și salvează parola.
+> Leave the option to bind to the TPM chip ticked and save the password.
+=* Notează cele trei coduri noi afișate de Umbra. Acestea înlocuiesc codurile vechi, care nu vor mai putea fi folosite.
+> Write down the three new codes Umbra shows. They replace the old codes, which can no longer be used.
+=* Verifici dacă protecția este activă
+> Checking whether the protection is on
+=* Deschide secțiunea „Cip și recuperare”. Dacă în partea de sus apare mesajul „Format nou (v2), legat de cipul TPM”, înseamnă că seiful este protejat și asociat cipului calculatorului.
+> Open the “Chip and recovery” section. If “New format (v2), bound to the TPM chip” is shown at the top, the vault is protected and tied to the computer's chip.
+=* Cum folosești seiful în mod obișnuit
+> Using the vault day to day
+=* Nu se schimbă nimic în rutina ta zilnică. Deschizi Umbra Vault și introduci parola principală, exact ca înainte.
+> Nothing changes in your daily routine. You open Umbra Vault and enter the master password, exactly as before.
+=* Codurile de recuperare rămân păstrate pentru situațiile speciale. Nu trebuie să le introduci la fiecare deschidere.
+> The recovery codes are kept for special situations. You do not have to enter them at every opening.
+=* Înainte de o actualizare BIOS sau Secure Boot
 > Before a BIOS or Secure Boot update
-=* Apasă „Pregătește actualizarea…” și confirmă cu parola principală.
-> Press “Prepare the update…” and confirm with the master password.
-=* Fă actualizarea, apoi deschide seiful cu parola, ca de obicei.
-> Do the update, then open the vault with the password, as usual.
+=* Unele actualizări ale calculatorului pot modifica informațiile de securitate folosite de TPM. Pentru a evita problemele la următoarea deschidere a seifului:
+> Some updates of the computer can change the security information the TPM uses. To avoid trouble at the next opening of the vault:
+=* În Umbra Vault, apasă „Pregătește actualizarea…” și confirmă cu parola principală.
+> In Umbra Vault, press “Prepare the update…” and confirm with the master password.
+=* Efectuează actualizarea în cel mult 7 zile.
+> Do the update within 7 days.
+=* După actualizare, deschide seiful folosind parola principală.
+> After the update, open the vault with the master password.
+=* Dacă apare un mesaj de avertizare
+> If a warning message appears
+=* Mesajul afișat
+> The message shown
+=* Ce trebuie să faci
+> What to do
+=* Prea multe parole greșite
+> Too many wrong passwords
+=* Așteaptă perioada indicată de Umbra sau folosește două coduri de recuperare.
+> Wait for the time Umbra says or use two recovery codes.
+=* S-a schimbat pornirea calculatorului
+> The computer's startup has changed
+=* Deschide seiful cu două coduri de recuperare și păstrează bifată legarea la TPM.
+> Open the vault with two recovery codes and keep the binding to the TPM ticked.
+=* Cipul nu recunoaște seiful
+> The chip does not recognize the vault
+=* Folosește două coduri de recuperare și păstrează bifată legarea la TPM.
+> Use two recovery codes and keep the binding to the TPM ticked.
+=* Muți seiful pe un alt calculator
+> Moving the vault to another computer
+=* Legarea la TPM este specifică fiecărui calculator. Dacă muți seiful, va trebui să îl asociezi cu cipul TPM al noului calculator.
+> The binding to the TPM is specific to each computer. If you move the vault, you have to tie it to the TPM chip of the new computer.
+=* Copiază fișierul seifului pe calculatorul nou.
+> Copy the vault file to the new computer.
+=* Deschide Umbra Vault și alege recuperarea cu codurile.
+> Open Umbra Vault and choose recovery with the codes.
+=* Introdu două coduri de recuperare.
+> Enter two recovery codes.
+=* Lasă bifată opțiunea de legare la TPM, astfel încât seiful să fie asociat cu cipul noului calculator.
+> Leave the option to bind to the TPM ticked, so that the vault is tied to the new computer's chip.
+=* Renunți la legarea de TPM
+> Giving up the binding to the TPM
+=* Dacă nu mai dorești ca seiful să fie asociat cipului TPM:
+> If you no longer want the vault to be tied to the TPM chip:
+=* Intră în fereastra de deblocare și alege „Recuperare cu codurile”.
+> Go to the unlock window and choose “Recovery with the codes”.
+=* Alege parola principală pe care dorești să o folosești.
+> Choose the master password you want to use.
+=* Debifează opțiunea de legare la TPM și salvează.
+> Untick the option to bind to the TPM and save.
+=* Seiful va putea fi folosit fără această asociere.
+> The vault can then be used without this tie.
 =* Un singur cod nu deschide nimic. Oricare două deschid seiful, deci nu le ține pe toate la un loc.
 > One code alone opens nothing. Any two open the vault, so do not keep them all together.
 =* Codurile sunt necesare când se schimbă calculatorul sau placa de bază.
@@ -1164,8 +1254,8 @@
 > The TPM chip is temporarily locked after too many wrong passwords and refuses any password{}. The vault can now be opened only with two recovery codes, which do not go through the chip.
 = \s(iartă o greșeală la {})
 > \s(it forgives one failure every {})
-= Starea de pornire a calculatorului s-a schimbat (actualizare de BIOS sau Secure Boot), nu parola. Cipul TPM a refuzat fără să numere încercarea. Deschide seiful cu două coduri de recuperare; Umbra îl leagă apoi de noua stare. Data viitoare folosește „Pregătire pentru actualizare” înainte de o astfel de actualizare.
-> The computer's startup state changed (a BIOS or Secure Boot update), not the password. The TPM chip refused without counting the attempt. Open the vault with two recovery codes; Umbra then binds it to the new state. Next time, use “Update preparation” before such an update.
+= Starea de pornire a calculatorului s-a schimbat (actualizare de BIOS sau Secure Boot), nu parola. Cipul TPM a refuzat fără să numere încercarea. Deschide seiful cu două coduri de recuperare; Umbra îl leagă apoi de noua stare. Data viitoare, înainte de o astfel de actualizare, apasă „Pregătește actualizarea…” din „Cip și recuperare”.
+> The computer's startup state changed (a BIOS or Secure Boot update), not the password. The TPM chip refused without counting the attempt. Open the vault with two recovery codes; Umbra then binds it to the new state. Next time, before such an update, press “Prepare the update…” in “Chip and recovery”.
 = Starea de pornire s-a schimbat, dar pregătirea pentru actualizare expirase (7 zile). Deschide seiful cu două coduri de recuperare; Umbra îl leagă apoi de noua stare.
 > The startup state changed, but the update preparation had expired (7 days). Open the vault with two recovery codes; Umbra then binds it to the new state.
 = Cipul TPM nu recunoaște secretul acestui seif: cipul a fost șters, seiful e pe alt calculator sau blocul cu secretul e deteriorat. Deschide seiful cu două coduri de recuperare; Umbra sigilează apoi un secret nou pe cipul acestui calculator.

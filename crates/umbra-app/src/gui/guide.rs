@@ -122,7 +122,7 @@ const PAGES: [Page; 9] = [
         menu: Some(MenuGroup::Security),
         icon: Icon::Chip,
         title: n!("Cip și recuperare"),
-        what: n!("Seiful poate fi legat de cipul de securitate al calculatorului (TPM): copiat pe alt calculator, nu se deschide cu parola. Codurile de recuperare sunt calea ta de rezervă, pe orice calculator."),
+        what: n!("TPM 2.0 este un cip de securitate integrat în multe calculatoare moderne. Umbra Vault îl poate folosi pentru a lega seiful de calculatorul tău, adăugând un nivel suplimentar de protecție."),
         how: &[
             (n!("Deschizi seiful cu codurile"), &[
                 n!("În fereastra de deblocare, apasă „Recuperare cu codurile”."),
@@ -132,10 +132,6 @@ const PAGES: [Page; 9] = [
             (n!("Faci coduri noi"), &[
                 n!("Apasă „Fă un set nou de coduri”. Cele vechi nu mai funcționează după aceea."),
                 n!("Notează fiecare cod și ține-le în locuri diferite, nu în calculator."),
-            ]),
-            (n!("Înainte de o actualizare de BIOS sau Secure Boot"), &[
-                n!("Apasă „Pregătește actualizarea…” și confirmă cu parola principală."),
-                n!("Fă actualizarea, apoi deschide seiful cu parola, ca de obicei."),
             ]),
         ],
         good: &[
@@ -232,7 +228,7 @@ fn page_of(tab: NavTab) -> usize {
 }
 
 /// A heading inside the page, in cyan.
-fn heading(ui: &mut egui::Ui, text: &str) {
+pub(super) fn heading(ui: &mut egui::Ui, text: &str) {
     ui.add_space(10.0);
     ui.label(egui::RichText::new(show(text)).size(16.5).strong().color(THEME_CYAN));
     ui.add_space(6.0);
@@ -241,7 +237,15 @@ fn heading(ui: &mut egui::Ui, text: &str) {
 fn show_page(ui: &mut egui::Ui, page: &Page) {
     // Text to be read, not a label: brighter than the usual grey.
     ui.visuals_mut().override_text_color = Some(egui::Color32::from_rgb(208, 216, 226));
+    let chip = page.tab == Some(NavTab::Chip);
+    if chip {
+        chip_guide::warning(ui);
+    }
     ui.add(egui::Label::new(egui::RichText::new(show(page.what)).size(15.5).color(egui::Color32::WHITE)).wrap());
+    if chip {
+        ui.add_space(6.0);
+        chip_guide::body(ui);
+    }
     for (title, steps) in page.how {
         heading(ui, title);
         for (i, step) in steps.iter().enumerate() {
@@ -257,6 +261,11 @@ fn show_page(ui: &mut egui::Ui, page: &Page) {
         });
         ui.add_space(6.0);
     }
+}
+
+#[cfg(test)]
+pub(super) fn chip_page_for_tests(ui: &mut egui::Ui) {
+    show_page(ui, &PAGES[page_of(NavTab::Chip)]);
 }
 
 impl UmbraGuiApp {

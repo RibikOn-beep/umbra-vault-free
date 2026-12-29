@@ -107,7 +107,7 @@ impl UnlockError {
                     .map(|s| tf!(" (iartă o greșeală la {})", human_duration(Duration::from_secs(u64::from(s)))))
                     .unwrap_or_default()
             ),
-            Self::BootStateChanged => t!("Starea de pornire a calculatorului s-a schimbat (actualizare de BIOS sau Secure Boot), nu parola. Cipul TPM a refuzat fără să numere încercarea. Deschide seiful cu două coduri de recuperare; Umbra îl leagă apoi de noua stare. Data viitoare folosește „Pregătire pentru actualizare” înainte de o astfel de actualizare.").into(),
+            Self::BootStateChanged => t!("Starea de pornire a calculatorului s-a schimbat (actualizare de BIOS sau Secure Boot), nu parola. Cipul TPM a refuzat fără să numere încercarea. Deschide seiful cu două coduri de recuperare; Umbra îl leagă apoi de noua stare. Data viitoare, înainte de o astfel de actualizare, apasă „Pregătește actualizarea…” din „Cip și recuperare”.").into(),
             Self::UpdateWindowExpired => t!("Starea de pornire s-a schimbat, dar pregătirea pentru actualizare expirase (7 zile). Deschide seiful cu două coduri de recuperare; Umbra îl leagă apoi de noua stare.").into(),
             Self::ForeignOrDamaged => t!("Cipul TPM nu recunoaște secretul acestui seif: cipul a fost șters, seiful e pe alt calculator sau blocul cu secretul e deteriorat. Deschide seiful cu două coduri de recuperare; Umbra sigilează apoi un secret nou pe cipul acestui calculator.").into(),
             Self::TpmUnavailable(detail) => tf!(

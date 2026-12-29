@@ -1,5 +1,6 @@
 mod boxes;
 mod coffee;
+mod chip_guide;
 mod file_menu;
 mod guide;
 mod tools_menu;
