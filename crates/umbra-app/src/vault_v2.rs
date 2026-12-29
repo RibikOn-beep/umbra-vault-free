@@ -363,6 +363,21 @@ pub fn hardware_notice(vault: &UnlockedVault) -> Option<(String, bool)> {
     }
 }
 
+/// The advice shown at each opening of a main vault still in the old format. Its chip binding
+/// does not hold against the other programs of the same user (SEC-01), and only v2 changes that.
+/// The decoy says nothing: it would tell of the other vault.
+pub fn old_format_notice(vault: &UnlockedVault) -> Option<String> {
+    if vault.is_v2() || vault.slot() != SlotKind::Hidden {
+        return None;
+    }
+    let bound = crate::vault_session::hwbind_path_for(vault.path()).exists();
+    Some(if bound {
+        t!("Seiful e în formatul vechi (v1), iar legarea lui de cip nu îl apără de alte programe pornite pe contul tău din Windows. Migrează-l la formatul nou din „Cip și recuperare”.").into()
+    } else {
+        t!("Seiful e în formatul vechi (v1). Migrează-l la formatul nou din „Cip și recuperare”: primești coduri de recuperare noi și îl poți lega de cipul calculatorului.").into()
+    })
+}
+
 /// "Pregătire pentru actualizare activă …" while an update window is open.
 pub fn update_window_status(vault: &UnlockedVault) -> Option<String> {
     let started = vault.update_window_started()?;
@@ -1057,12 +1072,20 @@ mod tests {
         })
         .unwrap();
         assert_eq!(vault_kind(&old, None).unwrap(), VaultKind::V1OrUnknown);
+        // Each opening advises the new format, and says so about the chip when the vault is bound to it.
+        let vault = unlock(&old, b"v1", None, KdfProfile::TestOnly, &mut guard).unwrap();
+        let plain = old_format_notice(&vault).unwrap();
+        fs::write(crate::vault_session::hwbind_path_for(&old), "{}").unwrap();
+        assert_ne!(old_format_notice(&vault).unwrap(), plain);
+        fs::remove_file(crate::vault_session::hwbind_path_for(&old)).unwrap();
+        drop(vault);
         assert!(migrate_vault(&old, b"nu", None, KdfProfile::TestOnly, false).is_err());
         assert!(!v1_backup_path(&old).exists(), "a failed migration leaves no copy");
         let (_kit, backup) = migrate_vault(&old, b"v1", None, KdfProfile::TestOnly, false).unwrap();
         assert!(backup.exists());
         assert_eq!(vault_kind(&old, None).unwrap(), VaultKind::V2NoHardware);
         let vault = unlock(&old, b"v1", None, KdfProfile::TestOnly, &mut guard).unwrap();
+        assert_eq!(old_format_notice(&vault), None);
         assert_eq!(v1_leftovers(&old), vec![backup.clone()]);
         assert_eq!(delete_v1_leftovers(&vault).unwrap(), 1);
         assert!(!backup.exists());

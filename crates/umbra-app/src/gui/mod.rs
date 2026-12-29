@@ -199,7 +199,7 @@ pub struct UmbraGuiApp {
     active_tab: NavTab,
     status_banner: Option<(String, bool)>, // (message, is_error)
     /// The message last shown in the bar and since when: a good-news message goes away after
-    /// `BANNER_SECONDS`.
+    /// `banner_time`.
     banner_shown: Option<(String, Instant)>,
     /// The new-group field takes the cursor once, when the form opens.
     focus_new_folder: bool,
@@ -458,8 +458,10 @@ fn load_icons(ctx: &egui::Context) -> Vec<(Icon, egui::TextureHandle)> {
         .collect()
 }
 
-/// How long a message that something worked stays in the bar.
-const BANNER_SECONDS: Duration = Duration::from_secs(6);
+/// How long a message that something worked stays in the bar: longer when there is more to read.
+fn banner_time(text: &str) -> Duration {
+    Duration::from_secs((text.chars().count() as u64 / 12).clamp(6, 20))
+}
 
 /// A field that only names a file attached to the element in Pro.
 fn is_attachment(field: &CustomField) -> bool {
@@ -1757,6 +1759,8 @@ impl UmbraGuiApp {
         self.vault_kind = vault_v2::vault_kind(vault.path(), key.as_ref().map(|k| k.path.as_path())).ok();
         if let Some(notice) = vault_v2::hardware_notice(&vault) {
             self.status_banner = Some(notice);
+        } else if let Some(text) = vault_v2::old_format_notice(&vault) {
+            self.status_banner = Some((text, false));
         }
         let codes = match new_codes {
             Some(codes) => Some(codes),
@@ -2234,10 +2238,11 @@ impl UmbraGuiApp {
             }
             if !is_err {
                 let age = self.banner_shown.as_ref().map(|(_, t)| t.elapsed()).unwrap_or_default();
-                if age >= BANNER_SECONDS {
+                let stays = banner_time(msg);
+                if age >= stays {
                     self.status_banner = None;
                 } else {
-                    ctx.request_repaint_after(BANNER_SECONDS - age);
+                    ctx.request_repaint_after(stays - age);
                 }
             }
         }

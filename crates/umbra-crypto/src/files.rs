@@ -26,6 +26,19 @@ pub fn wide_path(path: &Path) -> Vec<u16> {
     out
 }
 
+/// Opens a file to read, so that until it is closed nobody can write in it. It can still be moved.
+pub(crate) fn open_unwritten(path: &Path) -> io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        const FILE_SHARE_DELETE: u32 = 4;
+        options.share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE);
+    }
+    options.read(true).open(path)
+}
+
 /// Moves a file or folder to a new name on the same disk, written through before returning.
 /// With `replace` a file already there is replaced in one step; without, that is an error
 /// (`AlreadyExists`).

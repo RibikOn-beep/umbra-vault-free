@@ -397,3 +397,41 @@ fn a_file_left_with_a_damaged_entry_does_not_replace_the_vault() {
     assert!(left.exists());
     fs::remove_dir_all(dir).unwrap();
 }
+
+/// SEC-13 (c): the file left by a cut off save is changed after it was read, before it is moved.
+#[test]
+fn the_file_put_back_is_the_one_that_was_read() {
+    use std::io::{Seek, SeekFrom, Write};
+    let mut wrong = 0;
+    for round in 0..40 {
+        let dir = test_dir(&format!("putback_race{round}"));
+        let path = dir.join("vault.dat");
+        create(&path);
+        let left = left_by_a_save(&path, 7);
+        fs::rename(&path, &left).unwrap();
+        let good = fs::read(&left).unwrap();
+        let vault = open(&left).unwrap();
+        let (lock, file) = (dir.join(".vault.dat.lock"), left.clone());
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stopped = stop.clone();
+        let other = std::thread::spawn(move || {
+            while !stopped.load(std::sync::atomic::Ordering::Relaxed) {
+                if lock.exists() {
+                    if let Ok(mut f) = fs::OpenOptions::new().write(true).open(&file) {
+                        let _ = f.seek(SeekFrom::Start(4096)).and_then(|_| f.write_all(&[0xEE; 64]));
+                        return;
+                    }
+                }
+            }
+        });
+        let put = vault.put_back(&path);
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        other.join().unwrap();
+        if put.is_ok() && fs::read(&path).unwrap() != good {
+            wrong += 1;
+        }
+        drop(put);
+        fs::remove_dir_all(dir).unwrap();
+    }
+    assert_eq!(wrong, 0, "of 40 recoveries, this many put back a changed file");
+}

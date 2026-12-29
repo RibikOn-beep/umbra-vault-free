@@ -69,13 +69,16 @@ impl UnlockedVault {
     /// This vault was opened from what a cut off save left: once every entry in it was read,
     /// its file takes the place of the vault at `path`, and the vault goes on from there.
     pub fn put_back(mut self, path: &Path) -> Result<UnlockedVault, CryptoError> {
+        // Another Umbra may be saving this vault right now.
+        let lock = crate::vault_lock::acquire(path)?;
+        // From here on nobody writes in the file that is read and then moved.
+        let held = crate::files::open_unwritten(&self.path)?;
         for header in &self.index.entries {
             self.read_entry(&header.id)?;
         }
         self.read_own_file()?;
-        // Another Umbra may be saving this vault right now.
-        let lock = crate::vault_lock::acquire(path)?;
         replace_file(&self.path, path)?;
+        drop(held);
         lock.opened();
         self._lock = lock;
         self.path = path.to_path_buf();

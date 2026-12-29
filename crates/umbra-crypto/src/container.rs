@@ -925,7 +925,17 @@ fn write_blocks_atomically(
         target.copy_from_slice(block);
     }
     let fingerprint = *blake3::hash(&data).as_bytes();
-    write_full_file_verified(path, &data, verify)?;
+    let check = |tmp: &Path| -> Result<(), CryptoError> {
+        if let Some(verify) = verify {
+            verify(tmp)?;
+        }
+        // Checking takes a while: another program (one that syncs folders) may have written meanwhile.
+        if blake3::hash(&fs::read(path)?).as_bytes() != expected {
+            return Err(CryptoError::ExternalChange);
+        }
+        Ok(())
+    };
+    write_full_file_verified(path, &data, Some(&check))?;
     Ok(fingerprint)
 }
 
@@ -1067,4 +1077,25 @@ pub fn estimate_password_entropy_bits(password: &str) -> u16 {
     let uniqueness_factor = (unique.len() as f64 / char_count).clamp(0.35, 1.0);
     let bits = (char_count * pool.log2() * uniqueness_factor).round();
     bits.clamp(0.0, u16::MAX as f64) as u16
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// SEC-13 (a): another program (a sync client) changes the vault while a save is being checked.
+    #[test]
+    fn a_change_made_during_a_save_is_not_lost() {
+        let dir = std::env::temp_dir().join(format!("umbra_sec13a_{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("vault.dat");
+        let before = vec![1u8; 4 * BLOCK_SIZE];
+        fs::write(&path, &before).unwrap();
+        let other = vec![2u8; 4 * BLOCK_SIZE];
+        let meanwhile = |_: &Path| -> Result<(), CryptoError> { Ok(fs::write(&path, &other)?) };
+        let got = write_blocks_atomically(&path, &[(1, [9u8; BLOCK_SIZE])], Some(&meanwhile), blake3::hash(&before).as_bytes());
+        let now = fs::read(&path).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(matches!(got, Err(CryptoError::ExternalChange)) && now == other, "the other program's version was overwritten");
+    }
 }

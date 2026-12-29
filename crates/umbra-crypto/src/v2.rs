@@ -1248,7 +1248,7 @@ impl UnlockedVault {
         let entries = std::cell::Cell::new(0usize);
         let check = |tmp: &Path| -> Result<(), CryptoError> {
             entries.set(read_whole_copy(tmp, &vmk)?);
-            Ok(())
+            self.read_own_file().map(|_| ())
         };
         write_full_file_verified(&self.path, &data, Some(&check))?;
         self.disk_fingerprint = *blake3::hash(&data).as_bytes();
@@ -1312,7 +1312,8 @@ impl UnlockedVault {
         let range = self.range();
         let mut used = self.used_blocks();
         let vmk = self.masked_root.with_unmasked(|k| Zeroizing::new(*k))?;
-        let mut block0 = crate::container::read_block_from_file(&self.path, 0)?;
+        let mut block0 = [0u8; BLOCK_SIZE];
+        block0.copy_from_slice(&self.read_own_file()?[..BLOCK_SIZE]);
         let mut writes = Vec::new();
         let mut new_layout = layout;
 

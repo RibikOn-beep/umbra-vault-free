@@ -1576,6 +1576,10 @@
 > the text was too long for a single entry in: {names}{more}. It continues in entries with the same name and a number.
 = Bara de titlu
 > Title bar
+= Seiful e în formatul vechi (v1), iar legarea lui de cip nu îl apără de alte programe pornite pe contul tău din Windows. Migrează-l la formatul nou din „Cip și recuperare”.
+> This vault is in the old format (v1), and its binding to the chip does not protect it from other programs running under your Windows account. Migrate it to the new format from “Chip and recovery”.
+= Seiful e în formatul vechi (v1). Migrează-l la formatul nou din „Cip și recuperare”: primești coduri de recuperare noi și îl poți lega de cipul calculatorului.
+> This vault is in the old format (v1). Migrate it to the new format from “Chip and recovery”: you get new recovery codes and can bind it to this computer's chip.
 =* Seiful e un singur fișier criptat. În el stau elementele: conturi și note secrete. Le așezi în dosare și le găsești cu „Căutare”.
 > The vault is a single encrypted file. It holds your items: accounts and secret notes. You put them in folders and find them with “Search”.
 =* În meniul Fișier, apasă „Element nou”. La „Tip” alegi între cont și notă secretă.
