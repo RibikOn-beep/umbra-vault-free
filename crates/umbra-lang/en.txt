@@ -898,8 +898,8 @@
 > No new code can be created in Umbra's memory while it runs.
 = Programele care fac capturi sau filmează ecranul văd fereastra neagră.
 > Programs that take screenshots or record the screen see a black window.
-= Parola principală se scrie pe un ecran separat, ca acela de la Ctrl+Alt+Del.
-> The master password is typed on a separate screen, like the one at Ctrl+Alt+Del.
+= Parola principală se scrie pe un ecran separat, unde programele obișnuite nu ajung.
+> The master password is typed on a separate screen that ordinary programs cannot reach.
 = Seiful se blochează singur când blochezi Windows, schimbi utilizatorul sau calculatorul intră în repaus.
 > The vault locks by itself when you lock Windows, switch users or the computer goes to sleep.
 = Dacă Umbra se oprește brusc, Windows nu păstrează memoria ei într-un fișier de eroare.

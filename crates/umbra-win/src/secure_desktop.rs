@@ -11,7 +11,7 @@ use crate::memory::LockedSecretBuffer;
 use std::sync::mpsc;
 use std::time::Duration;
 use subtle::ConstantTimeEq;
-use windows_sys::Win32::Foundation::{GetLastError, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows_sys::Win32::Foundation::{GetLastError, LocalFree, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontIndirectW,
     CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, EndPaint, FillRect, FrameRect, GetDC,
@@ -19,6 +19,8 @@ use windows_sys::Win32::Graphics::Gdi::{
     StretchDIBits, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, HALFTONE, HBITMAP, HDC, HGDIOBJ,
     LOGFONTW, PAINTSTRUCT, SRCCOPY,
 };
+use windows_sys::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
+use windows_sys::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 use windows_sys::Win32::System::Diagnostics::Debug::{
     AddVectoredExceptionHandler, RemoveVectoredExceptionHandler, EXCEPTION_POINTERS,
 };
@@ -684,6 +686,33 @@ unsafe fn run_dialog(req: PromptRequest, background: isize, ready: mpsc::Sender<
     dialog.outcome.take().unwrap_or(PromptOutcome::Cancelled)
 }
 
+/// Only Windows itself opens the desktop by its name. The owner (OW: every program of the same
+/// user) may not even change these rights; Umbra works through the handle it gets here.
+const CLOSED: &str = "D:P(A;;GA;;;SY)(A;;RC;;;OW)";
+
+/// A new desktop that no other program of the user can open.
+///
+/// # Safety
+/// `name` must end in 0. The caller closes the desktop.
+unsafe fn create_closed_desktop(name: &[u16]) -> Result<HDESK, WinError> {
+    let mut rights: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+    if ConvertStringSecurityDescriptorToSecurityDescriptorW(wide(CLOSED).as_ptr(), SDDL_REVISION_1, &mut rights, std::ptr::null_mut()) == 0 {
+        return Err(WinError::Win32 { api: "ConvertStringSecurityDescriptorToSecurityDescriptorW", code: GetLastError() });
+    }
+    let attributes = SECURITY_ATTRIBUTES {
+        nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: rights,
+        bInheritHandle: 0,
+    };
+    let desktop = CreateDesktopW(name.as_ptr(), std::ptr::null(), std::ptr::null(), 0, DESKTOP_ALL, &attributes);
+    let code = GetLastError();
+    LocalFree(rights);
+    if desktop.is_null() {
+        return Err(WinError::Win32 { api: "CreateDesktopW", code });
+    }
+    Ok(desktop)
+}
+
 /// Shows `req` on a new desktop and returns what was typed. Blocks until the entry ends.
 /// An `Err` means the secure desktop could not be used; the caller decides on a fallback.
 /// The ordinary desktop is restored on every path, including errors and a panic of the entry.
@@ -717,10 +746,7 @@ pub fn prompt_with_hook(
         let mut nonce = [0u8; 8];
         let _ = getrandom::getrandom(&mut nonce);
         let name = wide(&format!("UmbraSecure-{}", hex::encode(nonce)));
-        let secure = CreateDesktopW(name.as_ptr(), std::ptr::null(), std::ptr::null(), 0, DESKTOP_ALL, std::ptr::null());
-        if secure.is_null() {
-            return Err(WinError::Win32 { api: "CreateDesktopW", code: GetLastError() });
-        }
+        let secure = create_closed_desktop(&name)?;
         guard.secure = secure;
 
         let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
@@ -780,6 +806,26 @@ mod tests {
             e.push_utf16(u);
         }
         e
+    }
+
+    /// The access asked when a program looks for the desktop by its name, as a spy would.
+    #[test]
+    fn no_other_program_opens_the_secure_desktop() {
+        use windows_sys::Win32::System::StationsAndDesktops::OpenDesktopW;
+        let name = wide(&format!("UmbraTest-{}", std::process::id()));
+        unsafe {
+            let own = create_closed_desktop(&name).unwrap();
+            // Everything, reading the screen, hooks, sending keys, and changing the rights.
+            for access in [DESKTOP_ALL, 0x0001, 0x0008, 0x0010, 0x0020, 0x0080, 0x0100, 0x0004_0000, 0x0008_0000] {
+                let other = OpenDesktopW(name.as_ptr(), 0, 0, access);
+                assert!(other.is_null(), "opened with {access:#x}");
+            }
+            // Umbra itself still works there, through the handle it has.
+            let handle = own as isize;
+            let used = std::thread::spawn(move || SetThreadDesktop(handle as HDESK) != 0).join().unwrap();
+            assert!(used);
+            CloseDesktop(own);
+        }
     }
 
     #[test]

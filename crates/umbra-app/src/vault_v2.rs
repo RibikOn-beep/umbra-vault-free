@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::thread::ScopedJoinHandle;
 use std::time::{Duration, Instant};
 use umbra_crypto::{
-    binding_v2, create_container_v2, file_to_read, hardware_kind_v2, has_vault_size, interrupted_saves, migrate_v1_to_v2, old_format_copies, open_container_v2, open_decoy,
+    binding_v2, create_container_v2, hardware_kind_v2, has_vault_size, interrupted_saves, migrate_v1_to_v2, old_format_copies, open_container_v2, open_decoy,
     open_with_recovery, AuthCredentials, CodeReadError, CreateV2Options, CryptoError,
     HardwareEvent, HardwareSealer, HwError, KdfProfile, RecoveryCode, RecoveryKit, SealPolicy, SlotKind,
     UnlockCredentials, UnlockedVault, HW_KIND_TPM2, UPDATE_WINDOW_SECONDS,
@@ -257,14 +257,16 @@ pub fn unlock(
     }
     for file in left {
         match unlock_file(&file, password, keyfile, profile, guard) {
+            Ok(vault) if vault.is_whole_at(path) => {}
             Ok(vault) => {
                 return vault.put_back(path).map_err(|e| {
                     UnlockError::Other(tf!("Ultima salvare a fost întreruptă, iar seiful nu a putut fi refăcut: {e}"))
                 })
             }
             Err(error @ UnlockError::Other(_)) => failed = failed.or(Some(error)),
-            // A password is not tried again on another file: the chip counts each try.
-            Err(error) => return Err(failed.unwrap_or(error)),
+            // Said as it is, not as the damage of the first file. A password is not tried again
+            // on another file: the chip counts each try.
+            Err(error) => return Err(error),
         }
     }
     Err(failed.unwrap_or_else(|| UnlockError::Other(t!("Seiful nu s-a deschis.").into())))
@@ -743,10 +745,21 @@ pub fn open_by_recovery(path: &Path, typed: &[&str]) -> Result<UnlockedVault, St
     for (i, text) in typed.iter().enumerate() {
         codes.push(RecoveryCode::parse(text).map_err(|e| code_read_message(i + 1, &e))?);
     }
-    // The vault, or what a cut off save left of it (see `unlock`).
-    let file = file_to_read(path);
-    let opened = open_with_recovery(&file, &codes);
-    let opened = if file == path { opened } else { opened.and_then(|vault| vault.put_back(path)) };
+    // The vault, or what a cut off save left of it (see `unlock`): also when the vault has its
+    // size, but not its content, which looks the same as codes that are not its own.
+    let left = interrupted_saves(path);
+    let mut opened = (has_vault_size(path) || left.is_empty()).then(|| open_with_recovery(path, &codes));
+    for file in left {
+        if matches!(opened, Some(Ok(_) | Err(CryptoError::VaultInUse))) {
+            break;
+        }
+        match open_with_recovery(&file, &codes) {
+            Ok(vault) if vault.is_whole_at(path) => {}
+            Ok(vault) => opened = Some(vault.put_back(path)),
+            Err(error) => opened = opened.or(Some(Err(error))),
+        }
+    }
+    let opened = opened.unwrap_or(Err(CryptoError::DecryptionFailed));
     opened.map_err(|error| match error {
         CryptoError::RecoveryCodeRejected(i) => {
             std::thread::sleep(REJECTED_CODE_PAUSE);
@@ -1195,10 +1208,53 @@ mod tests {
         assert!(open_by_recovery(&path, &[&shown[0], &shown[1]]).unwrap().was_put_back());
         assert!(path.exists() && !left.exists());
 
+        // Also when the vault is whole in size, but not in content.
+        fs::rename(&path, &left).unwrap();
+        fs::write(&path, vec![0u8; 512 * 4096]).unwrap();
+        // A wrong password is said to be wrong, and counted.
+        assert!(matches!(try_with(b"alta"), Err(UnlockError::WrongPassword { consecutive: 1, .. })));
+        assert!(matches!(try_with(b"alta"), Err(UnlockError::WrongPassword { consecutive: 2, .. })));
+        let foreign = RecoveryCode::parse(&shown[0]).map(|_| shown[0].clone()).unwrap();
+        assert!(open_by_recovery(&path, &[&foreign, &foreign]).is_err());
+        assert!(left.exists(), "nothing is moved for codes that do not open it");
+        assert!(open_by_recovery(&path, &[&shown[0], &shown[1]]).unwrap().was_put_back());
+        assert!(path.exists() && !left.exists());
+
         // A good vault is opened as it is, and what was left goes.
         fs::write(&left, vec![1u8; 512 * 4096]).unwrap();
         assert!(!try_with(b"parola buna").unwrap().was_put_back());
         assert!(!left.exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// An old file beside a good vault never takes its place, whatever opens it.
+    #[test]
+    fn codes_of_an_old_set_do_not_bring_an_old_vault_back() {
+        let dir = std::env::temp_dir().join(format!("umbra_v2_old_{}", hex::encode(umbra_crypto::random_array::<6>().unwrap())));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("vault.dat");
+        let kit = create_vault_v2(CreateV2Params {
+            path: &path,
+            total_blocks: 512,
+            password: b"parola buna",
+            keyfile: None,
+            decoy_password: None,
+            use_tpm: false,
+            profile: KdfProfile::TestOnly,
+        })
+        .unwrap();
+        let old: Vec<String> = PrintableKit::from_kit(kit).unwrap().codes.iter()
+            .map(|(_, g)| g.iter().map(|g| g.as_str()).collect::<Vec<_>>().join("-")).collect();
+        let before = fs::read(&path).unwrap();
+        let mut guard = AttemptGuard::default();
+        let mut vault = unlock(&path, b"parola buna", None, KdfProfile::TestOnly, &mut guard).unwrap();
+        vault.regenerate_recovery().unwrap();
+        drop(vault);
+        let good = fs::read(&path).unwrap();
+        let left = dir.join(format!(".vault.dat.{}.tmp", "ab".repeat(16)));
+        fs::write(&left, &before).unwrap();
+        assert!(open_by_recovery(&path, &[&old[0], &old[1]]).err().unwrap().contains("set vechi"));
+        assert!(fs::read(&path).unwrap() == good, "the good vault stays as it is");
         fs::remove_dir_all(dir).unwrap();
     }
 

@@ -26,7 +26,7 @@ fn protection_detail(label: &str) -> &'static str {
         "Bibliotecile din rețea și din dosare nesigure sunt blocate" => t!("Umbra nu încarcă biblioteci aflate pe rețea sau în dosare cu drepturi scăzute."),
         "Codul generat în timpul rulării e interzis" => t!("În memoria Umbra nu se poate crea cod nou cât rulează."),
         "Fereastra e ascunsă din capturile de ecran" => t!("Programele care fac capturi sau filmează ecranul văd fereastra neagră."),
-        "Parolele se tastează pe ecranul securizat" => t!("Parola principală se scrie pe un ecran separat, ca acela de la Ctrl+Alt+Del."),
+        "Parolele se tastează pe ecranul securizat" => t!("Parola principală se scrie pe un ecran separat, unde programele obișnuite nu ajung."),
         "Blocare la Win+L, schimbarea utilizatorului și repaus" => t!("Seiful se blochează singur când blochezi Windows, schimbi utilizatorul sau calculatorul intră în repaus."),
         "Fără copii ale memoriei la o cădere" => t!("Dacă Umbra se oprește brusc, Windows nu păstrează memoria ei într-un fișier de eroare."),
         "Niciun depanator atașat" => t!("Niciun program nu urmărește Umbra pas cu pas."),

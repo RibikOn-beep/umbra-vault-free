@@ -7,9 +7,11 @@
 //! entry in it can be read; then it becomes the vault.
 
 use crate::aead::BLOCK_SIZE;
-use crate::container::{replace_file, UnlockedVault, MIN_CONTAINER_BLOCKS};
+use crate::container::{read_index_chain, replace_file, slot_range, UnlockedVault, MIN_CONTAINER_BLOCKS};
 use crate::error::CryptoError;
-use std::fs;
+use crate::kdf::derive_slot_anchor;
+use std::fs::{self, File};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 /// `.<name>.<32 hex>.tmp` next to the vault: what `create_temp_sibling_file` makes.
@@ -84,6 +86,25 @@ impl UnlockedVault {
         self.path = path.to_path_buf();
         self.recovered = true;
         Ok(self)
+    }
+
+    /// Whether the file at `path` still is this vault, whole: then it is the newer one, with
+    /// another password or other codes, and what a cut off save left must not take its place.
+    pub fn is_whole_at(&self, path: &Path) -> bool {
+        let whole = || -> Result<bool, CryptoError> {
+            let mut file = File::open(path)?;
+            let mut start = [0u8; BLOCK_SIZE];
+            file.read_exact(&mut start)?;
+            let blocks = u32::try_from(file.metadata()?.len() / BLOCK_SIZE as u64).unwrap_or(0);
+            if blocks < MIN_CONTAINER_BLOCKS || start.iter().all(|b| *b == start[0]) {
+                return Ok(false);
+            }
+            let (from, to) = slot_range(self.slot, blocks);
+            self.masked_root.with_unmasked(|root| {
+                read_index_chain(&mut file, root, derive_slot_anchor(root, from, to), from, to).is_ok()
+            })
+        };
+        whole().unwrap_or(false)
     }
 
     /// Whether the vault was put back from a cut off save when it was opened.

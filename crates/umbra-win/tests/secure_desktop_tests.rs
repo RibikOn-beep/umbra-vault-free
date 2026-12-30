@@ -12,14 +12,14 @@ use std::time::Duration;
 use umbra_win::secure_desktop::{prompt_with_hook, PromptOutcome, PromptRequest};
 use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::System::StationsAndDesktops::{OpenInputDesktop, SetThreadDesktop, CloseDesktop};
+use windows_sys::Win32::System::StationsAndDesktops::{GetThreadDesktop, OpenInputDesktop, SetThreadDesktop};
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
     VK_F24, VK_RETURN,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GetMessageW, PostThreadMessageW, SetWindowsHookExW,
+    CallNextHookEx, DispatchMessageW, GetMessageW, GetWindowThreadProcessId, PostThreadMessageW, SetWindowsHookExW,
     UnhookWindowsHookEx, MSG, WH_KEYBOARD_LL, WM_QUIT,
 };
 
@@ -62,12 +62,15 @@ fn send(inputs: &[INPUT]) {
     assert_eq!(sent as usize, inputs.len(), "SendInput");
 }
 
-/// Types `text` and Enter from a thread placed on whatever desktop has the input now.
-fn type_on_input_desktop(text: &str) {
+/// Types `text` and Enter from a thread placed on the desktop of the entry window. Only this
+/// process has a handle to it: asking Windows for the desktop in front, as a spy would, fails.
+fn type_beside(window: isize, text: &str) {
     let text = text.to_owned();
     std::thread::spawn(move || unsafe {
-        let desk = OpenInputDesktop(0, 0, 0x0001_01FF);
-        assert!(!desk.is_null(), "OpenInputDesktop");
+        let spied = OpenInputDesktop(0, 0, 0x0001);
+        assert!(spied.is_null(), "another program could open the secure desktop");
+        let desk = GetThreadDesktop(GetWindowThreadProcessId(window as _, std::ptr::null_mut()));
+        assert!(!desk.is_null(), "GetThreadDesktop");
         assert!(SetThreadDesktop(desk) != 0, "SetThreadDesktop");
         std::thread::sleep(Duration::from_millis(300));
         let mut inputs = Vec::new();
@@ -78,8 +81,6 @@ fn type_on_input_desktop(text: &str) {
         inputs.push(key(VK_RETURN, 0, 0));
         inputs.push(key(VK_RETURN, 0, KEYEVENTF_KEYUP));
         send(&inputs);
-        std::thread::sleep(Duration::from_millis(200));
-        CloseDesktop(desk);
     })
     .join()
     .unwrap();
@@ -106,7 +107,7 @@ fn keylogger_on_the_ordinary_desktop_misses_keys_typed_on_the_secure_desktop() {
         confirm: false,
         idle_timeout: Duration::from_secs(20),
     };
-    let outcome = prompt_with_hook(&request, |_| type_on_input_desktop("parolă-test-7"))
+    let outcome = prompt_with_hook(&request, |window| type_beside(window, "parolă-test-7"))
         .expect("the secure desktop works on this computer");
     std::thread::sleep(Duration::from_millis(300));
     let seen_on_secure = HOOKED_KEYS.load(Ordering::SeqCst);
