@@ -316,17 +316,18 @@ fn unlock_file(
             drop_old_format_copies(&vault);
             Ok(vault)
         }
-        Err(UnlockError::WrongPassword { chip_counted, .. }) => {
-            // With the chip, the alternative password was tried at this cost already.
-            let costs = [(!chip_counted).then_some(cost), cost.other()];
+        Err(error) => {
+            // With the chip, the alternative password was tried at this cost already. The other
+            // one is left for the end, also when the chip refuses to answer.
+            let costs = [(kind != HW_KIND_TPM2).then_some(cost), cost.other()];
             if let Some(decoy) = costs.into_iter().flatten().find_map(|c| open_decoy(path, password, c).ok()) {
                 guard.record_success();
                 return Ok(decoy);
             }
+            let UnlockError::WrongPassword { chip_counted, .. } = error else { return Err(error) };
             guard.record_wrong();
             Err(UnlockError::WrongPassword { chip_counted, consecutive: guard.consecutive() })
         }
-        Err(error) => Err(error),
     }
 }
 
@@ -1350,6 +1351,31 @@ mod tests {
         assert!(matches!(open(b"gresita", Ok(())), Err(UnlockError::WrongPassword { chip_counted: true, .. })));
         assert_eq!((chip.asked.get(), chip.wrong.get()), (2, 1));
         assert_eq!(open(b"principala", blocked()).err(), Some(UnlockError::Lockout { forgive_seconds: None }));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The alternative password made at another cost than the main one still opens when the chip
+    /// refuses (here: the vault comes from another chip).
+    #[test]
+    fn the_alternative_password_opens_at_another_cost_too() {
+        let dir = std::env::temp_dir().join(format!("umbra_v2_cost_{}", hex::encode(umbra_crypto::random_array::<6>().unwrap())));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("vault.dat");
+        let chip = CountingChip::default();
+        create_container_v2(CreateV2Options {
+            path: &path,
+            total_blocks: 512,
+            auth: AuthCredentials { password: b"principala", keyfile_hash: None },
+            profile: KdfProfile::Standard,
+            hardware: Some(&&chip),
+            decoy_creds: Some(UnlockCredentials { password: b"momeala", keyfile_hash: None, tpm_secret: None, profile: KdfProfile::Paranoid }),
+        })
+        .unwrap();
+        let mut guard = AttemptGuard::default();
+        let decoy = unlock(&path, b"momeala", None, KdfProfile::Standard, &mut guard).unwrap();
+        assert_eq!(decoy.slot(), SlotKind::Decoy);
+        drop(decoy);
+        assert!(unlock(&path, b"principala", None, KdfProfile::Standard, &mut guard).is_err());
         fs::remove_dir_all(dir).unwrap();
     }
 

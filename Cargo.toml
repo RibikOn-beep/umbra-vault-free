@@ -36,3 +36,9 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# The password's cost is real work: without this, tests that pay it take minutes.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
