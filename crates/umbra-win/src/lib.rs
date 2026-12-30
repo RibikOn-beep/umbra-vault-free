@@ -23,7 +23,7 @@ pub use clipboard::{
     clear_clipboard_if_unchanged, copy_secret_to_clipboard, ctrl_is_down, read_clipboard_text, ClipboardClear,
 };
 pub use error::WinError;
-pub use files::{is_on_network, move_file_no_replace, replace_file_atomically};
+pub use files::{is_on_network, move_file_no_replace, replace_file_atomically, synced_by};
 pub use memory::LockedSecretBuffer;
 pub use process::{
     apply_process_hardening, apply_signed_images_only, debugger_attached,

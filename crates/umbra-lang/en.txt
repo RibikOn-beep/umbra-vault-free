@@ -924,6 +924,8 @@
 > The vault cannot be found now: “{}”. If it is on the network or on a drive that was taken out, connect it and try again.
 = Folderul e pe rețea: cine are acces la el poate copia sau șterge seiful. Ține o copie și în altă parte.
 > The folder is on the network: anyone with access to it can copy or delete the vault. Keep a copy somewhere else too.
+= Folderul e în {service}: cine intră în contul tău poate copia sau șterge seiful. Ține o copie și în altă parte.
+> The folder is in {service}: anyone who gets into your account can copy or delete the vault. Keep a copy somewhere else too.
 = Riscurile sunt foarte mici, dar există. Dacă seiful e legat de cipul calculatorului, sunt și mai mici: o copie furată nu se deschide doar cu parola principală.
 > The risks are very small, but they exist. If the vault is tied to the computer's chip, they are even smaller: a stolen copy does not open with the main password alone.
 = Se mută datele. Așteaptă până apare mesajul că s-au mutat.

@@ -45,9 +45,18 @@ pub(super) fn note(ui: &mut egui::Ui, text: &str) {
     ui.label(egui::RichText::new(text).size(14.5).color(SOFT));
 }
 
-/// Said when the data or the open vault is on a network drive, and before it is moved there.
-fn network_warning(ui: &mut egui::Ui) {
-    ui.label(egui::RichText::new(t!("Folderul e pe rețea: cine are acces la el poate copia sau șterge seiful. Ține o copie și în altă parte.")).color(THEME_WARN));
+/// Said when the data or the open vault is on a network drive or in a folder copied to the
+/// internet, and before it is moved there.
+fn place_warning(ui: &mut egui::Ui, places: &[&std::path::Path]) {
+    let text = if places.iter().any(|p| umbra_win::is_on_network(p)) {
+        t!("Folderul e pe rețea: cine are acces la el poate copia sau șterge seiful. Ține o copie și în altă parte.").to_string()
+    } else if let Some(service) = places.iter().find_map(|p| umbra_win::synced_by(p)) {
+        tf!("Folderul e în {service}: cine intră în contul tău poate copia sau șterge seiful. Ține o copie și în altă parte.")
+    } else {
+        return;
+    };
+    ui.add_space(4.0);
+    ui.label(egui::RichText::new(text).color(THEME_WARN));
     note(ui, t!("Riscurile sunt foarte mici, dar există. Dacă seiful e legat de cipul calculatorului, sunt și mai mici: o copie furată nu se deschide doar cu parola principală."));
 }
 
@@ -82,9 +91,9 @@ impl UmbraGuiApp {
                     ui.label(egui::RichText::new(t!("Seiful e în afara folderului „Date”: se copiază separat.")).color(THEME_WARN));
                 }
             }
-            if self.data_ask.is_none() && (umbra_win::is_on_network(&data) || self.vault.is_some() && umbra_win::is_on_network(&vault)) {
-                ui.add_space(4.0);
-                network_warning(ui);
+            if self.data_ask.is_none() {
+                let open_vault = if self.vault.is_some() { &vault } else { &data };
+                place_warning(ui, &[&data, open_vault]);
             }
             ui.add_space(6.0);
             match self.data_ask.clone() {
@@ -109,9 +118,7 @@ impl UmbraGuiApp {
                     };
                     ui.label(egui::RichText::new(text).color(THEME_WARN));
                     let (places::Plan::Move(place) | places::Plan::Use(place)) = &plan;
-                    if umbra_win::is_on_network(place) {
-                        network_warning(ui);
-                    }
+                    place_warning(ui, &[place]);
                     ui.horizontal(|ui| {
                         if ui.button("Da").clicked() {
                             go = Some(plan);
@@ -1001,6 +1008,38 @@ mod tests {
         app.data_ask = None;
         app.vault_path_str = r"\\server\acte\Date\vault.dat".into();
         assert_eq!(warned(&mut app), 1);
+        drop(app);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The same for a folder that Google Drive or OneDrive copies to the internet.
+    #[test]
+    fn a_folder_copied_to_the_internet_is_warned_about() {
+        let (mut app, dir) = crate::gui::tests::app_with_entry();
+        let warned = |app: &mut UmbraGuiApp, service: &str| {
+            let ctx = egui::Context::default();
+            let out = ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| app.data_card(ui));
+            });
+            let shown = |needle: &str| {
+                out.shapes.iter().filter(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text().contains(needle))).count()
+            };
+            assert_eq!(shown("Folderul e în"), shown("legat de cipul calculatorului"));
+            assert_eq!(shown("Folderul e pe rețea"), 0);
+            shown(&format!("Folderul e în {service}: cine intră în contul tău"))
+        };
+        for (service, folder) in [("Google Drive", r"Q:\My Drive"), ("OneDrive", r"Q:\OneDrive")] {
+            let place = PathBuf::from(folder).join("Date");
+            assert_eq!(warned(&mut app, service), 0);
+            app.data_ask = Some(places::Plan::Move(place.clone()));
+            assert_eq!(warned(&mut app, service), 1);
+            app.data_ask = Some(places::Plan::Use(place.clone()));
+            assert_eq!(warned(&mut app, service), 1);
+            app.data_ask = None;
+            let local = std::mem::replace(&mut app.vault_path_str, place.join("vault.dat").display().to_string());
+            assert_eq!(warned(&mut app, service), 1);
+            app.vault_path_str = local;
+        }
         drop(app);
         let _ = std::fs::remove_dir_all(dir);
     }
