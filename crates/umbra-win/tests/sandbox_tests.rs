@@ -203,3 +203,35 @@ fn an_importer_that_answers_too_much_is_stopped() {
     let result = run_probe(b"flood\n", &limits);
     assert!(matches!(result, Err(WinError::SandboxOutputTooLarge)), "{result:?}");
 }
+
+/// Installed from the Microsoft Store, the program's files belong to Windows: the user cannot
+/// give the importer's AppContainer the right to run them.
+#[test]
+fn an_importer_whose_rights_cannot_be_changed_still_runs_isolated() {
+    let dir = std::env::temp_dir().join(format!("umbra_store_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let exe = dir.join("importator.exe");
+    std::fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();
+    // S-1-3-4: what the owner may do. Without it here, the owner could change the rights.
+    let locked = std::process::Command::new("icacls")
+        .arg(&exe)
+        .args(["/inheritance:r", "/grant:r", "*S-1-3-4:(RX,D)", "*S-1-5-32-545:(RX)", "/q"])
+        .output()
+        .unwrap();
+    assert!(locked.status.success(), "{locked:?}");
+    let left = || {
+        let mut names: Vec<_> = std::fs::read_dir(std::env::temp_dir()).unwrap().flatten().map(|e| e.file_name()).collect();
+        names.retain(|n| n.to_string_lossy().starts_with(umbra_win::sandbox::COPY_PREFIX));
+        names.len()
+    };
+    let before = left();
+
+    let args = ["--exact", "helper_sandbox_probe", "--nocapture", "--test-threads=1"];
+    let result = run_isolated(&exe, &args, b"flood\n", &SandboxLimits { max_output_bytes: 1024 * 1024, ..SandboxLimits::default() });
+    let after = left();
+    let _ = std::fs::remove_file(&exe);
+    let _ = std::fs::remove_dir(&dir);
+    // Only the isolated probe floods: outside an AppContainer it ends without a word.
+    assert!(matches!(result, Err(WinError::SandboxOutputTooLarge)), "{result:?}");
+    assert_eq!(after, before, "the copy is gone");
+}

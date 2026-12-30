@@ -16,11 +16,12 @@ use std::ffi::c_void;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::os::windows::ffi::OsStrExt;
+use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use windows_sys::Win32::Foundation::{
-    GetLastError, LocalFree, SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT, WAIT_OBJECT_0,
+    GetLastError, LocalFree, SetHandleInformation, ERROR_ACCESS_DENIED, HANDLE, HANDLE_FLAG_INHERIT, WAIT_OBJECT_0,
 };
 use windows_sys::Win32::Security::Authorization::{
     GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW, EXPLICIT_ACCESS_W,
@@ -34,7 +35,7 @@ use windows_sys::Win32::Security::{
     ACL_SIZE_INFORMATION, DACL_SECURITY_INFORMATION, NO_INHERITANCE, PSECURITY_DESCRIPTOR, PSID,
     SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES,
 };
-use windows_sys::Win32::Storage::FileSystem::{FILE_GENERIC_EXECUTE, FILE_GENERIC_READ};
+use windows_sys::Win32::Storage::FileSystem::{FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_SHARE_READ};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicUIRestrictions,
     JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
@@ -74,6 +75,8 @@ const CHILD_PROCESS_RESTRICTED: u32 = 1;
 const UI_LIMIT_ALL: u32 = 0xFF;
 /// The most of the error text kept.
 const MAX_ERROR_BYTES: usize = 64 * 1024;
+/// How the name of a helper program's copy begins (see `PrivateCopy`).
+pub const COPY_PREFIX: &str = "umbra-ajutor-";
 
 /// What the isolated process may use.
 #[derive(Debug, Clone)]
@@ -123,7 +126,19 @@ fn run_in_container(
     limits: &SandboxLimits,
 ) -> Result<Zeroizing<Vec<u8>>, WinError> {
     let sid = AppContainerSid::get(container)?;
-    allow_container_to_run(exe, sid.0)?;
+    // From the Microsoft Store, the program's files are Windows' own and their rights stay as
+    // they are: then a copy runs instead, gone when this function ends.
+    let copy;
+    let exe = match allow_container_to_run(exe, sid.0) {
+        Err(WinError::Win32 { code: ERROR_ACCESS_DENIED, .. }) => {
+            copy = PrivateCopy::of(exe, sid.0)?;
+            copy.path.as_path()
+        }
+        other => {
+            other?;
+            exe
+        }
+    };
 
     // Pipes: the child's ends are inheritable, ours are not.
     let (child_in, our_in) = pipe(true)?;
@@ -281,6 +296,49 @@ impl Drop for AppContainerSid {
     fn drop(&mut self) {
         if !self.0.is_null() {
             unsafe { FreeSid(self.0) };
+        }
+    }
+}
+
+/// A copy of a helper program in the user's temporary folder, under a name nobody can guess.
+/// While it exists no other program can write or replace it; it is deleted on drop.
+struct PrivateCopy {
+    path: PathBuf,
+    lock: Option<File>,
+}
+
+impl PrivateCopy {
+    fn of(exe: &Path, sid: PSID) -> Result<Self, WinError> {
+        let program = std::fs::read(exe)?;
+        let id = umbra_crypto::random_array::<16>().map_err(|e| std::io::Error::other(e.to_string()))?;
+        let path = std::env::temp_dir().join(format!("{COPY_PREFIX}{}.exe", hex::encode(id)));
+        let mut file = File::create_new(&path)?;
+        let mut copy = Self { path, lock: None };
+        file.write_all(&program)?;
+        file.sync_all()?;
+        drop(file);
+        allow_container_to_run(&copy.path, sid)?;
+        // From here on it can only be read; what it holds is checked after that.
+        let mut lock = std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(&copy.path)?;
+        let mut written = Vec::with_capacity(program.len());
+        lock.read_to_end(&mut written)?;
+        copy.lock = Some(lock);
+        if written != program {
+            return Err(win("umbra-importer", ERROR_ACCESS_DENIED));
+        }
+        Ok(copy)
+    }
+}
+
+impl Drop for PrivateCopy {
+    fn drop(&mut self) {
+        self.lock = None;
+        // Windows lets go of a program that just ended after a moment.
+        for _ in 0..40 {
+            if std::fs::remove_file(&self.path).is_ok() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
         }
     }
 }
