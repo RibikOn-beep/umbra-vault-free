@@ -323,6 +323,9 @@ fn unlock_file(
             // one is left for the end, also when the chip refuses to answer.
             let costs = [(kind != HW_KIND_TPM2).then_some(cost), cost.other()];
             if let Some(decoy) = costs.into_iter().flatten().find_map(|c| open_decoy(path, password, c).ok()) {
+                // On purpose the same as for the main vault: a pause kept after this would tell that
+                // the vault just opened is the decoy. The pause lasts only as long as the program;
+                // what stops guessing is the cost of each try, and the chip.
                 guard.record_success();
                 return Ok(decoy);
             }
@@ -604,7 +607,10 @@ pub fn migrate_vault(
             backup.display()
         ));
     }
-    fs::copy(path, &backup).map_err(|e| tf!("Copia v1 nu a putut fi făcută: {e}"))?;
+    // It gets its name only when it is whole.
+    fs::File::open(path)
+        .and_then(|mut from| crate::vault_backup::write_checked(&mut from, &backup, None))
+        .map_err(|e| tf!("Copia v1 nu a putut fi făcută: {e}"))?;
 
     let auth = AuthCredentials {
         password,

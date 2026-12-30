@@ -204,7 +204,7 @@ pub fn carry_out(plan: &Plan) -> Result<(PathBuf, Option<String>), String> {
             if let Some(dir) = pointer.parent() {
                 fs::create_dir_all(dir)?;
             }
-            fs::write(&pointer, pointer_text(target, &exe))
+            umbra_crypto::files::replace_file(&pointer, pointer_text(target, &exe).as_bytes())
         }
     })?;
     *DATA.lock().unwrap_or_else(|e| e.into_inner()) = Some(done.0.clone());

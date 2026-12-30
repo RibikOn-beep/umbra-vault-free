@@ -8325,3 +8325,23 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+================================================================================
+Libraries without a license text of their own
+================================================================================
+
+accesskit 0.16.3: Copyright (c) The AccessKit contributors. License: MIT OR Apache-2.0.
+accesskit_consumer 0.24.3: Copyright (c) The AccessKit contributors. License: MIT OR Apache-2.0.
+accesskit_windows 0.23.2: Copyright (c) The AccessKit contributors. License: MIT OR Apache-2.0.
+accesskit_winit 0.22.4: Copyright (c) The AccessKit contributors. License: Apache-2.0.
+blake2b_simd 1.0.5: Copyright (c) Jack O'Connor. License: MIT.
+block-modes 0.9.1: Copyright (c) RustCrypto Developers. License: MIT OR Apache-2.0.
+clipboard-win 5.5.0: Copyright (c) Douman. License: BSL-1.0.
+ecolor 0.29.1: Copyright (c) Emil Ernerfeldt, Andreas Reich. License: MIT OR Apache-2.0.
+eframe 0.29.1: Copyright (c) Emil Ernerfeldt. License: MIT OR Apache-2.0.
+egui 0.29.1: Copyright (c) Emil Ernerfeldt. License: MIT OR Apache-2.0.
+egui-winit 0.29.1: Copyright (c) Emil Ernerfeldt. License: MIT OR Apache-2.0.
+egui_glow 0.29.1: Copyright (c) Emil Ernerfeldt. License: MIT OR Apache-2.0.
+emath 0.29.1: Copyright (c) Emil Ernerfeldt. License: MIT OR Apache-2.0.
+epaint 0.29.1: Copyright (c) Emil Ernerfeldt. License: MIT OR Apache-2.0.
+xml-rs 1.0.0: Copyright (c) Vladimir Matveev, Kornel (https://github.com/kornelski). License: MIT.

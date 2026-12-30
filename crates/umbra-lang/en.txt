@@ -896,8 +896,8 @@
 > Umbra does not load libraries from the network or from folders with low rights.
 = În memoria Umbra nu se poate crea cod nou cât rulează.
 > No new code can be created in Umbra's memory while it runs.
-= Programele care fac capturi sau filmează ecranul văd fereastra neagră.
-> Programs that take screenshots or record the screen see a black window.
+= Programele obișnuite care fac capturi sau filmează ecranul văd fereastra neagră.
+> Ordinary programs that take screenshots or record the screen see a black window.
 = Parola principală se scrie pe un ecran separat, unde programele obișnuite nu ajung.
 > The master password is typed on a separate screen that ordinary programs cannot reach.
 = Seiful se blochează singur când blochezi Windows, schimbi utilizatorul sau calculatorul intră în repaus.
@@ -1102,8 +1102,8 @@
 > Try again
 = Ascunde fereastra din capturile de ecran
 > Hide the window from screenshots
-= Programele care fac capturi, filmează ecranul sau îl partajează văd fereastra Umbra neagră.
-> Programs that take screenshots, record or share the screen see the Umbra window black.
+= Programele obișnuite care fac capturi, filmează ecranul sau îl partajează văd fereastra Umbra neagră.
+> Ordinary programs that take screenshots, record or share the screen see the Umbra window black.
 = Blocarea automată
 > Automatic locking
 = Seiful se blochează după {} fără activitate.
@@ -1610,6 +1610,12 @@
 > The new set of codes could not be made. Nothing was changed.
 = Seiful acesta e mai vechi decât cel deschis ultima dată pe acest calculator: îi lipsesc ultimele schimbări. Dacă nu tu ai pus la loc o copie veche, caută seiful nou înainte să lucrezi în el.
 > This vault is older than the one opened last on this computer: the latest changes are missing. If you did not put an old copy back yourself, look for the newer vault before you work in this one.
+= Parola aleasă e ușor de ghicit, iar ea apără tot seiful. Alege una mai lungă, de exemplu patru cuvinte la întâmplare. Dacă o vrei totuși pe aceasta, scrie-o încă o dată.
+> The password you chose is easy to guess, and it protects the whole vault. Choose a longer one, for example four random words. If you still want this one, type it once more.
+= Copia de la închidere nu s-a făcut: fișierul seifului a fost schimbat de alt program cât era deschis. Verifică seiful când îl deschizi din nou.
+> The copy at closing was not made: another program changed the vault file while it was open. Check the vault when you open it again.
+= Copia de la închidere nu s-a făcut: {e}
+> The copy at closing was not made: {e}
 =* Seiful e un singur fișier criptat. În el stau elementele: conturi și note secrete. Le așezi în dosare și le găsești cu „Căutare”.
 > The vault is a single encrypted file. It holds your items: accounts and secret notes. You put them in folders and find them with “Search”.
 =* În meniul Fișier, apasă „Element nou”. La „Tip” alegi între cont și notă secretă.

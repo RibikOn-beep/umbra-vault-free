@@ -309,6 +309,7 @@ struct PrivateCopy {
 
 impl PrivateCopy {
     fn of(exe: &Path, sid: PSID) -> Result<Self, WinError> {
+        remove_old_copies();
         let program = std::fs::read(exe)?;
         let id = umbra_crypto::random_array::<16>().map_err(|e| std::io::Error::other(e.to_string()))?;
         let path = std::env::temp_dir().join(format!("{COPY_PREFIX}{}.exe", hex::encode(id)));
@@ -339,6 +340,19 @@ impl Drop for PrivateCopy {
                 return;
             }
             std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+/// Copies that could not be deleted at their time (a crash, an antivirus holding them).
+fn remove_old_copies() {
+    for entry in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let id = name.strip_prefix(COPY_PREFIX).and_then(|n| n.strip_suffix(".exe"));
+        let ours = id.is_some_and(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()));
+        let old = entry.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+        if ours && old.is_some_and(|age| age > Duration::from_secs(60 * 60)) {
+            let _ = std::fs::remove_file(entry.path());
         }
     }
 }
@@ -645,4 +659,29 @@ fn wide(text: &str) -> Vec<u16> {
 
 fn wide_path(path: &Path) -> Vec<u16> {
     path.as_os_str().encode_wide().chain(std::iter::once(0)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_old_copies_of_the_importer_are_removed() {
+        let two_hours_ago = std::time::SystemTime::now() - Duration::from_secs(2 * 60 * 60);
+        let id = hex::encode(umbra_crypto::random_array::<16>().unwrap());
+        let made = [format!("{COPY_PREFIX}{id}.exe"), format!("{COPY_PREFIX}{}.exe", id.replace(|_| true, "0")), format!("{COPY_PREFIX}altceva.exe")]
+            .map(|name| std::env::temp_dir().join(name));
+        for (path, old) in made.iter().zip([true, false, true]) {
+            let file = File::create(path).unwrap();
+            if old {
+                file.set_modified(two_hours_ago).unwrap();
+            }
+        }
+        remove_old_copies();
+        let left = made.each_ref().map(|p| p.exists());
+        for path in &made {
+            let _ = std::fs::remove_file(path);
+        }
+        assert_eq!(left, [false, true, true]);
+    }
 }

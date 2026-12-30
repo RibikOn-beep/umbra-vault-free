@@ -1562,6 +1562,8 @@ pub fn migrate_v1_to_v2(
         old.index.audit_key,
         old.index.folders.clone(),
     )?;
+    // Until the new file takes its place, no other program may save in the old one.
+    let _kept = lock_vault(src)?;
     drop(old);
 
     let (tmp_path, mut tmp) = create_temp_sibling_file(dest)?;
@@ -1582,13 +1584,11 @@ pub fn migrate_v1_to_v2(
                 recovery: Some(&hidden.recovery.r),
             },
         )?;
-        let reopened = open_with_root(&tmp_path, &hidden.vmk, SlotKind::Hidden)?;
-        if reopened.entries().len() != entry_count {
+        if read_whole_copy(&tmp_path, &hidden.vmk, SlotKind::Hidden)? != entry_count {
             return Err(CryptoError::InvalidFormat(
                 "verification of the migrated container failed: entry count".into(),
             ));
         }
-        drop(reopened);
         // Over the vault it was made from, or a new file: never over another one.
         if src == dest { replace_file(&tmp_path, dest) } else { move_new_file(&tmp_path, dest) }
     })();

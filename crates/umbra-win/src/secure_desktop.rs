@@ -694,7 +694,7 @@ const CLOSED: &str = "D:P(A;;GA;;;SY)(A;;RC;;;OW)";
 ///
 /// # Safety
 /// `name` must end in 0. The caller closes the desktop.
-unsafe fn create_closed_desktop(name: &[u16]) -> Result<HDESK, WinError> {
+pub(crate) unsafe fn create_closed_desktop(name: &[u16]) -> Result<HDESK, WinError> {
     let mut rights: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
     if ConvertStringSecurityDescriptorToSecurityDescriptorW(wide(CLOSED).as_ptr(), SDDL_REVISION_1, &mut rights, std::ptr::null_mut()) == 0 {
         return Err(WinError::Win32 { api: "ConvertStringSecurityDescriptorToSecurityDescriptorW", code: GetLastError() });

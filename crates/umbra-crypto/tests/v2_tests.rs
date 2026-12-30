@@ -29,6 +29,8 @@ struct FakeTpm {
     unseals: Cell<u32>,
     /// Every secret sealed, with its policy, in order.
     sealed_log: RefCell<Vec<([u8; 32], SealPolicy)>>,
+    /// The lock file that must be there at each unseal.
+    lock: RefCell<Option<PathBuf>>,
 }
 
 impl FakeTpm {
@@ -42,6 +44,7 @@ impl FakeTpm {
             fail_seal: Cell::new(false),
             unseals: Cell::new(0),
             sealed_log: RefCell::new(Vec::new()),
+            lock: RefCell::new(None),
         }
     }
 
@@ -100,6 +103,9 @@ impl HardwareSealer for FakeTpm {
             return Err(HwError::Unavailable("simulated".into()));
         }
         self.unseals.set(self.unseals.get() + 1);
+        if let Some(lock) = &*self.lock.borrow() {
+            assert!(lock.exists(), "another program could open the vault now");
+        }
         if sealed.len() != 16 + 2 + 32 + 32 + 32
             || self.keyed("mac", &[&sealed[..82]]) != sealed[82..]
         {
@@ -659,6 +665,9 @@ fn migration_v1_to_v2_in_place_keeps_entries_folders_and_decoy() {
     ));
 
     let tpm = FakeTpm::new();
+    // The new file is verified, with the chip, before it takes the place of the old one: until
+    // then no other Umbra may save in the old one.
+    *tpm.lock.borrow_mut() = Some(dir.join(".vault.bin.lock"));
     let kit = migrate_v1_to_v2(
         &path,
         &v1_creds(),
@@ -668,6 +677,7 @@ fn migration_v1_to_v2_in_place_keeps_entries_folders_and_decoy() {
         Some(&tpm),
     )
     .unwrap();
+    *tpm.lock.borrow_mut() = None;
 
     let v = open_container_v2(&path, &auth(b"parola-v2"), Some(&tpm)).unwrap();
     assert_eq!(v.entries().len(), 2);

@@ -505,11 +505,7 @@ impl UmbraGuiApp {
         let result: Result<String, String> = match kind {
             OutputKind::Csv => write_text(&path, &export::to_csv(&items)),
             OutputKind::Kdbx => export::to_kdbx(&items, job.new_password.as_str())
-                .and_then(|bytes| {
-                    std::fs::write(&path, &*bytes)
-                        .map(|()| path.display().to_string())
-                        .map_err(|e| tf!("Fișierul nu a putut fi scris: {e}"))
-                }),
+                .and_then(|bytes| write_whole(&path, &bytes)),
         };
         job.new_password.zeroize();
         job.new_password_again.zeroize();
@@ -522,7 +518,12 @@ impl UmbraGuiApp {
 }
 
 fn write_text(path: &std::path::Path, text: &str) -> Result<String, String> {
-    std::fs::write(path, text.as_bytes())
+    write_whole(path, text.as_bytes())
+}
+
+/// Written beside its place first: when the disk is full, a file already there stays as it was.
+fn write_whole(path: &std::path::Path, mut bytes: &[u8]) -> Result<String, String> {
+    crate::vault_backup::write_checked(&mut bytes, path, None)
         .map(|()| path.display().to_string())
         .map_err(|e| tf!("Fișierul nu a putut fi scris: {e}"))
 }

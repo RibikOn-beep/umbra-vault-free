@@ -5,7 +5,7 @@ use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable,
     OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
 };
-use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
 use windows_sys::Win32::System::Ole::CF_UNICODETEXT;
 use zeroize::Zeroize;
 
@@ -145,11 +145,10 @@ pub fn read_clipboard_text() -> Option<String> {
         if !handle.is_null() {
             let ptr = GlobalLock(handle) as *const u16;
             if !ptr.is_null() {
-                let mut len = 0usize;
-                while *ptr.add(len) != 0 {
-                    len += 1;
-                }
-                out = Some(String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len)));
+                // Another program may have left out the end mark: never read past the block.
+                let block = std::slice::from_raw_parts(ptr, GlobalSize(handle) / 2);
+                let text = block.split(|&unit| unit == 0).next().unwrap_or_default();
+                out = Some(String::from_utf16_lossy(text));
                 GlobalUnlock(handle);
             }
         }

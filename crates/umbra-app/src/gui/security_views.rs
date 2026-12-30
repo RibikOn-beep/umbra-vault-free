@@ -25,7 +25,7 @@ fn protection_detail(label: &str) -> &'static str {
         "Extensiile injectate de alte programe sunt blocate" => t!("Programele care se agață de toate ferestrele nu intră în Umbra."),
         "Bibliotecile din rețea și din dosare nesigure sunt blocate" => t!("Umbra nu încarcă biblioteci aflate pe rețea sau în dosare cu drepturi scăzute."),
         "Codul generat în timpul rulării e interzis" => t!("În memoria Umbra nu se poate crea cod nou cât rulează."),
-        "Fereastra e ascunsă din capturile de ecran" => t!("Programele care fac capturi sau filmează ecranul văd fereastra neagră."),
+        "Fereastra e ascunsă din capturile de ecran" => t!("Programele obișnuite care fac capturi sau filmează ecranul văd fereastra neagră."),
         "Parolele se tastează pe ecranul securizat" => t!("Parola principală se scrie pe un ecran separat, unde programele obișnuite nu ajung."),
         "Blocare la Win+L, schimbarea utilizatorului și repaus" => t!("Seiful se blochează singur când blochezi Windows, schimbi utilizatorul sau calculatorul intră în repaus."),
         "Fără copii ale memoriei la o cădere" => t!("Dacă Umbra se oprește brusc, Windows nu păstrează memoria ei într-un fișier de eroare."),
@@ -490,7 +490,8 @@ impl UmbraGuiApp {
         }
     }
 
-    fn change_master_password(&mut self) {
+    pub(super) fn change_master_password(&mut self) {
+        let new = zeroize::Zeroizing::new(self.mp_new.as_str().to_owned());
         let result = if self.mp_current.is_empty() {
             Err(t!("Scrie parola de acum.").to_string())
         } else if self.mp_new.is_empty() {
@@ -499,6 +500,8 @@ impl UmbraGuiApp {
             Err(t!("Parola nouă nu e la fel de ambele dăți.").to_string())
         } else if self.mp_new == self.mp_current {
             Err(t!("Parola nouă e la fel ca cea de acum.").to_string())
+        } else if let Some(why) = self.easy_to_guess(&new) {
+            Err(why)
         } else {
             let kf = self.keyfile_path();
             let profile = self.profile();
@@ -923,7 +926,7 @@ impl UmbraGuiApp {
                 ui,
                 &mut self.anti_capture,
                 t!("Ascunde fereastra din capturile de ecran"),
-                t!("Programele care fac capturi, filmează ecranul sau îl partajează văd fereastra Umbra neagră."),
+                t!("Programele obișnuite care fac capturi, filmează ecranul sau îl partajează văd fereastra Umbra neagră."),
             );
 
             card_frame().show(ui, |ui| {

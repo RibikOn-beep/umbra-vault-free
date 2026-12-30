@@ -70,6 +70,14 @@ enum SecureAsk {
     UseWindow,
 }
 
+/// Why the copy at closing was not made.
+fn no_closing_copy(error: umbra_crypto::CryptoError) -> String {
+    match error {
+        umbra_crypto::CryptoError::ExternalChange => t!("Copia de la închidere nu s-a făcut: fișierul seifului a fost schimbat de alt program cât era deschis. Verifică seiful când îl deschizi din nou.").into(),
+        e => tf!("Copia de la închidere nu s-a făcut: {e}"),
+    }
+}
+
 fn read_ui_settings() -> UiSettings {
     let mut settings = std::fs::read_to_string(places::settings_to_read())
         .ok()
@@ -168,6 +176,8 @@ pub struct UmbraGuiApp {
     keyfile_path_str: String,
     password_input: SecretText,
     confirm_password_input: SecretText,
+    /// The person was told that the new master password is easy to guess.
+    easy_password_said: bool,
     decoy_password_input: SecretText,
     use_tpm_on_create: bool,
     size_mb_on_create: u32,
@@ -812,6 +822,7 @@ impl UmbraGuiApp {
             keyfile_path_str: settings.keyfile_path.unwrap_or_default(),
             password_input: SecretText::default(),
             confirm_password_input: SecretText::default(),
+            easy_password_said: false,
             decoy_password_input: SecretText::default(),
             use_tpm_on_create: tpm2_available,
             size_mb_on_create: 8,
@@ -1855,6 +1866,17 @@ impl UmbraGuiApp {
         self.ceremony = Some(Ceremony::new(kit, intro));
     }
 
+    /// What to say about a new master password that is easy to guess. Said once: typed again, it
+    /// is kept.
+    pub(super) fn easy_to_guess(&mut self, password: &str) -> Option<String> {
+        let bits = f64::from(umbra_crypto::estimate_password_entropy_bits(password));
+        let easy = crate::tools::audit::Strength::of(bits) <= crate::tools::audit::Strength::Fair;
+        self.easy_password_said = easy && !self.easy_password_said;
+        self.easy_password_said.then(|| {
+            t!("Parola aleasă e ușor de ghicit, iar ea apără tot seiful. Alege una mai lungă, de exemplu patru cuvinte la întâmplare. Dacă o vrei totuși pe aceasta, scrie-o încă o dată.").into()
+        })
+    }
+
     /// "Create": with the secure desktop on, asks the master password (twice) and the optional
     /// alternative password there, then creates the vault.
     fn create_clicked(&mut self) {
@@ -1907,6 +1929,16 @@ impl UmbraGuiApp {
         if self.password_input != self.confirm_password_input {
             self.auth_error = Some(t!("Parolele nu coincid.").into());
             return;
+        }
+        let password = zeroize::Zeroizing::new(self.password_input.as_str().to_owned());
+        if self.decoy_password_input != self.password_input {
+            if let Some(why) = self.easy_to_guess(&password) {
+                self.auth_error = Some(why);
+                self.password_input.zeroize();
+                self.confirm_password_input.zeroize();
+                self.decoy_password_input.zeroize();
+                return;
+            }
         }
         let decoy = if self.decoy_password_input.is_empty() {
             None
@@ -2098,6 +2130,13 @@ impl UmbraGuiApp {
         }
         if self.password_input != self.confirm_password_input {
             self.auth_error = Some(t!("Parolele nu coincid.").into());
+            return;
+        }
+        let password = zeroize::Zeroizing::new(self.password_input.as_str().to_owned());
+        if let Some(why) = self.easy_to_guess(&password) {
+            self.auth_error = Some(why);
+            self.password_input.zeroize();
+            self.confirm_password_input.zeroize();
             return;
         }
         let Some(mut vault) = self.recovery_pending.take() else {
@@ -3908,8 +3947,13 @@ impl UmbraGuiApp {
         let Some(vault) = self.vault.as_ref().filter(|v| vault_backup::supported(v) && v.path().exists()) else {
             return;
         };
-        let Ok(closing) = vault.file_bytes() else {
-            return;
+        let closing = match vault.file_bytes() {
+            Ok(closing) => closing,
+            Err(e) => {
+                // Shown after what locking itself says.
+                let _ = self.copies_link.0.send(Err(no_closing_copy(e)));
+                return;
+            }
         };
         let work = vault_backup::Work { vault_path: vault.path().to_path_buf(), closing, keep: self.copies_kept };
         let (report_to, wake) = (self.copies_link.0.clone(), self.wake.clone());
@@ -4258,6 +4302,54 @@ pub(super) mod tests {
         app.decoy_password_input.set("o parola");
         app.try_create();
         assert_eq!(app.auth_error.as_deref(), Some("Parola alternativă trebuie să fie diferită de parola principală."));
+    }
+
+    /// A master password that is easy to guess is said once; typed again, it is the person's choice.
+    #[test]
+    fn an_easy_master_password_is_asked_twice() {
+        let dir = std::env::temp_dir().join(format!("umbra_usoara_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("nou.dat");
+        let mut app = UmbraGuiApp::new();
+        app.use_tpm_on_create = false;
+        app.vault_path_str = path.to_string_lossy().into_owned();
+        let create = |app: &mut UmbraGuiApp| {
+            app.password_input.set("1234");
+            app.confirm_password_input.set("1234");
+            app.try_create();
+        };
+        create(&mut app);
+        assert!(app.auth_error.as_deref().is_some_and(|e| e.contains("ușor de ghicit")), "{:?}", app.auth_error);
+        assert!(app.password_input.is_empty() && !path.exists());
+        create(&mut app);
+        assert!(path.exists(), "{:?}", app.auth_error);
+        // The same when it is changed.
+        for (new, changed) in [("4321", false), ("4321", true), ("patru cuvinte la rand", true)] {
+            app.mp_current.set(if new == "4321" { "1234" } else { "4321" });
+            app.mp_new.set(new);
+            app.mp_confirm.set(new);
+            app.change_master_password();
+            let (said, bad) = app.status_banner.clone().unwrap();
+            assert_eq!(!bad, changed, "{new}: {said}");
+        }
+        app.vault = None;
+        vault_backup::wait(Duration::from_secs(60));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The copy at closing that cannot be made is said, not left out in silence.
+    #[test]
+    fn a_missing_copy_at_closing_is_said() {
+        let (mut app, dir) = app_with_entry();
+        let path = app.vault.as_ref().unwrap().path().to_path_buf();
+        let mut bytes = std::fs::read(&path).unwrap();
+        *bytes.last_mut().unwrap() ^= 1;
+        std::fs::write(&path, bytes).unwrap();
+        app.panic_lock();
+        app.copies_poll();
+        let (said, bad) = app.status_banner.clone().unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+        assert!(bad && said.contains("Copia de la închidere nu s-a făcut"), "{said}");
     }
 
     /// A path typed without a folder means one in "Date", where the settings look for it at the
