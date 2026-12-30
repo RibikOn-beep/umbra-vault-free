@@ -202,7 +202,7 @@ const PAGES: [Page; 9] = [
         menu: None,
         icon: Icon::Info,
         title: "Umbra Vault Pro",
-        what: n!("Pro are tot ce are Free și uneltele de mai jos. Seiful e același: îl deschizi în Pro cu parola ta, fără nicio mutare."),
+        what: n!("Pro are tot ce are Umbra Vault și uneltele de mai jos. Seiful e același: îl deschizi în Pro cu parola ta, fără nicio mutare."),
         how: &[],
         good: &[
             n!("Coduri 2FA, calculate în seif, lângă cont."),

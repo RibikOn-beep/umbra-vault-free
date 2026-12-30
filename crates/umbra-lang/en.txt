@@ -1646,8 +1646,8 @@
 > Copy the “Date” folder somewhere else: your vault is in it.
 =* Închide Umbra și șterge folderul programului.
 > Close Umbra and delete the program's folder.
-=* Pro are tot ce are Free și uneltele de mai jos. Seiful e același: îl deschizi în Pro cu parola ta, fără nicio mutare.
-> Pro has everything Free has and the tools below. The vault is the same: you open it in Pro with your password, with nothing to move.
+=* Pro are tot ce are Umbra Vault și uneltele de mai jos. Seiful e același: îl deschizi în Pro cu parola ta, fără nicio mutare.
+> Pro has everything Umbra Vault has and the tools below. The vault is the same: you open it in Pro with your password, with nothing to move.
 =* Coduri 2FA, calculate în seif, lângă cont.
 > 2FA codes, worked out in the vault, next to the account.
 =* Extensie pentru Firefox, Chrome, Edge și Brave, plus completare din taste în orice fereastră.
@@ -1706,12 +1706,12 @@
 > Upgrade to Pro
 = Pagina PayPal nu s-a deschis: {e}
 > The PayPal page did not open: {e}
-= Pro deschide același seif, cu aceeași parolă. Se cumpără din Microsoft Store.
-> Pro opens the same vault, with the same password. It is sold in Microsoft Store.
-= Vezi în Microsoft Store
-> See it in Microsoft Store
-= Pagina din Microsoft Store nu s-a deschis: {e}
-> The Microsoft Store page did not open: {e}
+= Pro deschide același seif, cu aceeași parolă. E în pregătire, încă nu se vinde.
+> Pro opens the same vault, with the same password. It is in preparation, not on sale yet.
+= Vezi pagina Umbra
+> See the Umbra page
+= Pagina Umbra nu s-a deschis: {e}
+> The Umbra page did not open: {e}
 = {text}: în Umbra Vault și în Pro
 > {text}: in Umbra Vault and in Pro
 = {text}: doar în Pro

@@ -1,10 +1,11 @@
-//! "Umbra Vault Pro": what each edition does, side by side, and a button for the page of Pro in
-//! Microsoft Store. It only opens a page in the browser: Umbra sends and learns nothing.
+//! "Umbra Vault Pro": what each edition does, side by side, and a button for the page of Umbra
+//! on ddapp.store, until Pro is on sale (then: https://apps.microsoft.com/detail/9PCJWKJJT0PC).
+//! It only opens a page in the browser: Umbra sends and learns nothing.
 
 use super::security_views::{big_button, card_title, note};
 use super::*;
 
-const STORE: &str = "https://apps.microsoft.com/detail/9PCJWKJJT0PC";
+const PAGE: &str = "https://ddapp.store/umbra-vault/";
 const WIDTH: f32 = 660.0;
 /// The width of a column with check marks.
 const MARKS: f32 = 135.0;
@@ -74,7 +75,7 @@ impl UmbraGuiApp {
             return;
         }
         let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
-        let mut store = false;
+        let mut page = false;
         egui::Window::new("Umbra Vault Pro")
             .title_bar(false)
             .collapsible(false)
@@ -86,7 +87,7 @@ impl UmbraGuiApp {
             .show(ctx, |ui| {
                 ui.set_width(WIDTH);
                 card_title(ui, "Umbra Vault Pro");
-                note(ui, t!("Pro deschide același seif, cu aceeași parolă. Se cumpără din Microsoft Store."));
+                note(ui, t!("Pro deschide același seif, cu aceeași parolă. E în pregătire, încă nu se vinde."));
                 ui.add_space(4.0);
                 ui.spacing_mut().item_spacing.y = 0.0;
                 head(ui);
@@ -98,11 +99,11 @@ impl UmbraGuiApp {
                 });
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
-                    store = big_button(ui, t!("Vezi în Microsoft Store"), true).clicked();
+                    page = big_button(ui, t!("Vezi pagina Umbra"), true).clicked();
                     close |= big_button(ui, t!("Nu acum"), false).clicked();
                 });
             });
-        if store {
+        if page {
             self.pro_pressed(umbra_win::open_in_browser);
         } else if close {
             self.pro_open = false;
@@ -111,9 +112,9 @@ impl UmbraGuiApp {
 
     /// Opens the page; if it did not open, the window stays and Umbra says why.
     fn pro_pressed<E: std::fmt::Display>(&mut self, open: impl Fn(&str) -> Result<(), E>) {
-        match open(STORE) {
+        match open(PAGE) {
             Ok(()) => self.pro_open = false,
-            Err(e) => self.status_banner = Some((tf!("Pagina din Microsoft Store nu s-a deschis: {e}"), true)),
+            Err(e) => self.status_banner = Some((tf!("Pagina Umbra nu s-a deschis: {e}"), true)),
         }
     }
 }
@@ -129,11 +130,11 @@ mod tests {
         app.pro_pressed(|_| Err("nu merge"));
         assert!(app.pro_open && app.status_banner.take().is_some_and(|(_, bad)| bad));
         app.pro_pressed(|address| {
-            assert_eq!(address, "https://apps.microsoft.com/detail/9PCJWKJJT0PC");
+            assert_eq!(address, "https://ddapp.store/umbra-vault/");
             Ok::<(), String>(())
         });
         assert!(!app.pro_open && app.status_banner.is_none());
-        assert_eq!(umbra_win::web_address(STORE).as_deref(), Some(STORE));
+        assert_eq!(umbra_win::web_address(PAGE).as_deref(), Some(PAGE));
     }
 
     /// The table shows what Pro adds, and no row is there twice.
