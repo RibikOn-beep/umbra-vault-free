@@ -86,7 +86,7 @@ impl UmbraGuiApp {
                     ui.add_space(10.0);
                 }
                 card_title(ui, "Buy me a coffee");
-                note(ui, t!("Umbra Vault Free e gratuită. Dacă vrei, îmi poți oferi o cafea: butonul deschide PayPal în browser."));
+                note(ui, t!("Umbra Vault e gratuită. Dacă vrei, îmi poți oferi o cafea: butonul deschide PayPal în browser."));
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
                     pay = big_button(ui, t!("Oferă o cafea"), true).clicked();

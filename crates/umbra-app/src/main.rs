@@ -23,7 +23,7 @@ fn main() {
     if let Err(err) = gui::run_gui() {
         rfd::MessageDialog::new()
             .set_level(rfd::MessageLevel::Error)
-            .set_title(t!("Umbra Vault Free nu a pornit"))
+            .set_title(t!("Umbra Vault nu a pornit"))
             .set_description(err)
             .show();
         std::process::exit(1);

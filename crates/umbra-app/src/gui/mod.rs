@@ -1467,8 +1467,7 @@ impl UmbraGuiApp {
                         AuthMode::Create => t!("Seif nou"),
                         AuthMode::Recover => t!("Recuperare cu codurile"),
                     };
-                    let shown = ui.label(egui::RichText::new(title).size(18.0).strong());
-                    title_bar::paint_edition(ui.painter(), egui::pos2(ui.max_rect().right() - 41.0, shown.rect.center().y));
+                    ui.label(egui::RichText::new(title).size(18.0).strong());
                     ui.add_space(12.0);
 
                     let field_width = (ui.available_width() - 86.0).max(120.0);
@@ -2137,7 +2136,7 @@ impl UmbraGuiApp {
 
     fn render_main_ui(&mut self, ctx: &egui::Context) {
         // Two rows, as in a usual Windows application: the menus, then the chosen menu's tools.
-        // The window title says "Umbra Vault Free"; nothing here tells which password opened the vault.
+        // The window title says "Umbra Vault"; nothing here tells which password opened the vault.
         let mut go_to: Option<NavTab> = None;
         egui::TopBottomPanel::top("menu_bar")
             .frame(egui::Frame::side_top_panel(&ctx.style()).inner_margin(egui::Margin::symmetric(8.0, 4.0)))

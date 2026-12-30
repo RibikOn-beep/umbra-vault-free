@@ -1,4 +1,4 @@
-Umbra Vault Free uses the libraries below. Each keeps its own license, named in the list.
+Umbra Vault uses the libraries below. Each keeps its own license, named in the list.
 The full texts follow, as they come with the libraries. A library without a text of its own is used under the license named in the list, whose text appears below.
 
 ab_glyph 0.2.32: Apache-2.0, https://github.com/alexheretic/ab-glyph

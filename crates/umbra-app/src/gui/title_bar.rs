@@ -11,29 +11,17 @@ const BUTTON_WIDTH: f32 = 46.0;
 const EDGE: f32 = 6.0;
 const CLOSE_RED: egui::Color32 = egui::Color32::from_rgb(196, 43, 28);
 
-/// The edition's name as the window shows it.
-pub(super) const WINDOW_NAME: &str = "Umbra Vault Free";
-/// The edition's sign: its word, the colour behind it, its edge and its ink.
-const EDITION: (&str, egui::Color32, egui::Color32, egui::Color32) = ("FREE", THEME_DEEP, THEME_LINE, egui::Color32::from_rgb(170, 186, 204));
+/// The program's name as the window shows it.
+pub(super) const WINDOW_NAME: &str = "Umbra Vault";
 /// The line under the title bar, from the left colour to the right one.
 const EDITION_LINE: (egui::Color32, egui::Color32) = (THEME_LINE, THEME_LINE);
 /// The edge of the unlock box.
 pub(super) const EDITION_EDGE: egui::Color32 = THEME_LINE;
-const BADGE: egui::Vec2 = egui::vec2(40.0, 18.0);
 
-/// The edition's sign, its left edge in `at`. Returns where it ends.
-pub(super) fn paint_edition(painter: &egui::Painter, at: egui::Pos2) -> f32 {
-    let (word, fill, edge, ink) = EDITION;
-    let rect = egui::Rect::from_min_size(at - egui::vec2(0.0, BADGE.y / 2.0), BADGE);
-    painter.rect(rect, 5.0, fill, egui::Stroke::new(1.0_f32, edge));
-    painter.text(rect.center(), egui::Align2::CENTER_CENTER, word, egui::FontId::proportional(12.0), ink);
-    rect.right()
-}
-
-/// The name and the edition's sign, as every Umbra title bar shows them. Returns where they end.
+/// The name, as every Umbra title bar shows it. Returns where it ends.
 pub(super) fn paint_name(painter: &egui::Painter, at: egui::Pos2, ink: egui::Color32) -> f32 {
     let name = painter.text(at, egui::Align2::LEFT_CENTER, "Umbra Vault", egui::FontId::proportional(14.0), ink);
-    paint_edition(painter, egui::pos2(name.right() + 9.0, at.y))
+    name.right()
 }
 
 /// The edition's line along the bottom of a title bar.

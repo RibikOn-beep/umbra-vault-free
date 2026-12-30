@@ -1,6 +1,6 @@
-<p align="center"><img src="crates/umbra-app/assets/umbra-256.png" width="128" alt="Umbra Vault Free"></p>
+<p align="center"><img src="crates/umbra-app/assets/umbra-256.png" width="128" alt="Umbra Vault"></p>
 
-# Umbra Vault Free
+# Umbra Vault
 
 Manager de parole pentru Windows. Toate conturile și notele tale secrete sunt păstrate în siguranță, într-un singur seif criptat, pe calculatorul tău. Umbra nu se conectează la internet, nu necesită crearea unui cont și nu folosește servere externe.
 

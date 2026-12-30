@@ -1,6 +1,6 @@
-<p align="center"><img src="crates/umbra-app/assets/umbra-256.png" width="128" alt="Umbra Vault Free"></p>
+<p align="center"><img src="crates/umbra-app/assets/umbra-256.png" width="128" alt="Umbra Vault"></p>
 
-# Umbra Vault Free
+# Umbra Vault
 
 A password manager for Windows. All your accounts and secret notes are kept safe in a single encrypted vault, on your own computer. Umbra does not connect to the internet, does not require an account and uses no external servers.
 

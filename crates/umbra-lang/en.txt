@@ -1648,8 +1648,8 @@
 > \sThe password of the encrypted file is deleted together with it.
 = Browserul păstrează parolele legate de el. Le exporți într-un fișier CSV, apoi îl imporți aici. După import, șterge fișierul CSV și golește Coșul de reciclare: în el parolele sunt necriptate.
 > The browser keeps the passwords tied to itself. Export them to a CSV file, then import it here. After the import, delete the CSV file and empty the Recycle Bin: the passwords in it are not encrypted.
-= Umbra Vault Free nu a pornit
-> Umbra Vault Free did not start
+= Umbra Vault nu a pornit
+> Umbra Vault did not start
 = Ștergi dosarul „{folder}” și elementul din el? Nu se poate anula.
 > Delete the folder “{folder}” and the item in it? This cannot be undone.
 = Ștergi dosarul „{folder}” și cele {n} elemente din el? Nu se poate anula.
@@ -1658,8 +1658,8 @@
 > The settings and the new vaults are in “{}”. Keep a copy of this folder and of the vault if you put the vault somewhere else.
 = Stick-ul cu fișierul-cheie a fost scos: seiful s-a blocat.
 > The stick with the key file was removed: the vault locked.
-= Umbra Vault Free e gratuită. Dacă vrei, îmi poți oferi o cafea: butonul deschide PayPal în browser.
-> Umbra Vault Free is free of charge. If you like, you can buy me a coffee: the button opens PayPal in the browser.
+= Umbra Vault e gratuită. Dacă vrei, îmi poți oferi o cafea: butonul deschide PayPal în browser.
+> Umbra Vault is free of charge. If you like, you can buy me a coffee: the button opens PayPal in the browser.
 = Oferă o cafea
 > Buy me a coffee
 = Nu acum
