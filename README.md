@@ -18,9 +18,9 @@ A password manager for Windows. All your accounts and secret notes are kept safe
 - **Recover access to the vault** with any two of the three recovery codes, if you forget the password or change the computer.
 - **Use Umbra in English or Romanian**, with the help of the guide included in the application.
 
-| Generator | Protections |
+| Generator | Guide |
 |---|---|
-| ![Generator](pictures/generator-en.png) | ![Protections](pictures/protections-en.png) |
+| ![Generator](pictures/generator-en.png) | ![The built-in guide](pictures/guide-en.png) |
 
 ## Installation
 

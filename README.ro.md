@@ -18,9 +18,9 @@ Manager de parole pentru Windows. Toate conturile și notele tale secrete sunt p
 - **Recuperează accesul la seif** folosind oricare două dintre cele trei coduri de recuperare, dacă uiți parola sau schimbi calculatorul.
 - **Folosește Umbra în română sau engleză**, cu ajutorul ghidului inclus în aplicație.
 
-| Generator | Protecții |
+| Generator | Ghid |
 |---|---|
-| ![Generator](pictures/generator-ro.png) | ![Protecții](pictures/protections-ro.png) |
+| ![Generator](pictures/generator-ro.png) | ![Ghidul din program](pictures/guide-ro.png) |
 
 ## Instalare
 
