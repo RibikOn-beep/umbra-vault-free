@@ -75,11 +75,10 @@ pub fn copies_dir(vault_path: &Path) -> PathBuf {
 }
 
 /// True for a vault whose copies Umbra makes and restores: the main v2 vault, opened with its
-/// password or recovery codes.
+/// password or recovery codes, and the decoy (a copy is always the whole file).
 pub fn supported(vault: &UnlockedVault) -> bool {
-    vault.is_v2()
-        && vault.slot() == SlotKind::Hidden
-        && matches!(vault.opened_by(), OpenedBy::Password | OpenedBy::Recovery)
+    vault.slot() == SlotKind::Decoy
+        || (vault.is_v2() && matches!(vault.opened_by(), OpenedBy::Password | OpenedBy::Recovery))
 }
 
 /// The copies of the vault, newest first.

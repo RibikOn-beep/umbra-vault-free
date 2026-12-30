@@ -18,7 +18,7 @@ mod vault_lock;
 
 pub use container::entry_fits;
 pub use container::{
-    create_container, estimate_password_entropy_bits, open_container, read_container_identifier, CreateContainerOptions, OpenedBy,
+    create_container, estimate_password_entropy_bits, open_container, open_decoy, read_container_identifier, CreateContainerOptions, OpenedBy,
     UnlockCredentials, UnlockedVault, DEFAULT_CONTAINER_BLOCKS, MIN_CONTAINER_BLOCKS,
 };
 pub use error::CryptoError;
@@ -35,7 +35,9 @@ pub use ram_guard::{
 pub use recovery_code::{CodeReadError, RECOVERY_CODE_GROUPS, RECOVERY_GROUP_LEN};
 pub use shamir::{combine_shares, split_secret, RecoveryShare};
 pub use v2::{
-    create_container_v2, hardware_kind_v2, migrate_v1_to_v2, open_container_v2, open_container_v2_at,
-    open_with_recovery, AuthCredentials, CreateV2Options, HardwareEvent, RecoveryCode, RecoveryKit,
+    binding_v2, create_container_v2, hardware_kind_v2, migrate_v1_to_v2, open_container_v2, open_container_v2_at,
+    old_format_copies, open_with_recovery, AuthCredentials, CreateV2Options, HardwareEvent, RecoveryCode, RecoveryKit,
     UPDATE_WINDOW_SECONDS,
 };
+#[cfg(feature = "test-kdf")]
+pub use v2::write_old_positions;

@@ -12,6 +12,7 @@ mod tools;
 mod vault_backup;
 mod vault_session;
 mod vault_v2;
+mod versions;
 mod wipe_alloc;
 
 /// Freed heap memory is wiped (see `wipe_alloc`).

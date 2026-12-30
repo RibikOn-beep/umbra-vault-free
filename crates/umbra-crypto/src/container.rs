@@ -31,6 +31,10 @@ pub struct UnlockedVault {
     pub(crate) update_window_started: Option<u64>,
     /// v2 only: hardware maintenance done (or attempted) while opening.
     pub(crate) hardware_event: Option<crate::v2::HardwareEvent>,
+    /// v2 only: slot A is, or may be, at a position that depends on the password (see `v2`).
+    pub(crate) old_positions: bool,
+    /// v2 only: this opening moved the vault to the new positions, or could not and why.
+    pub(crate) format_renewed: Option<Result<(), String>>,
     /// BLAKE3 of the whole file as this vault last read or wrote it. A save first checks the
     /// file still has it, so a change made by another program is never overwritten blindly.
     pub(crate) disk_fingerprint: [u8; 32],
@@ -111,6 +115,17 @@ impl UnlockedVault {
         self.hardware_event.as_ref()
     }
 
+    /// Whether this opening moved the vault to positions that say nothing about the password,
+    /// or why it could not (the file is then unchanged and the next opening tries again).
+    pub fn format_renewed(&self) -> Option<&Result<(), String>> {
+        self.format_renewed.as_ref()
+    }
+
+    /// True when slot A is, or may be, at a position that depends on the password.
+    pub fn has_old_positions(&self) -> bool {
+        self.old_positions
+    }
+
     /// True for a v2 container (vault key in slots A and R).
     pub fn is_v2(&self) -> bool {
         self.index.key_layout.is_some()
@@ -119,6 +134,20 @@ impl UnlockedVault {
     /// Stable identifier derived from this slot's random salt. It is not a secret.
     pub fn vault_identifier(&self) -> [u8; 32] {
         self.vault_identifier
+    }
+
+    /// A number that grows at each save.
+    pub fn version(&self) -> u64 {
+        self.index.epoch
+    }
+
+    /// The same for all the copies of this vault, also after its password or format changed.
+    /// It says nothing about the key it comes from.
+    pub fn version_tag(&self) -> Result<[u8; 16], CryptoError> {
+        self.masked_root.with_unmasked(|root| {
+            let whole = blake3::derive_key("Umbra Vault 2026 the tag of the last version opened", root);
+            whole[..16].try_into().expect("16 bytes")
+        })
     }
 
     pub fn range(&self) -> (u32, u32) {
@@ -469,15 +498,18 @@ impl UnlockedVault {
         &mut self,
         extra_blocks: Vec<(u32, [u8; BLOCK_SIZE])>,
     ) -> Result<(), CryptoError> {
-        self.commit_changes_verified(extra_blocks, None)
+        self.commit_changes_verified(extra_blocks, None, false)
     }
 
     /// Writes the index plus `extra_blocks` in one atomic file replacement. With `verify`,
     /// the new file is checked before it replaces the old one; on failure nothing changes on disk.
+    /// With `every_block`, every other block of this slot's region is written too: entries sealed
+    /// again, free blocks filled with new noise. Which blocks changed then says nothing.
     pub(crate) fn commit_changes_verified(
         &mut self,
         mut extra_blocks: Vec<(u32, [u8; BLOCK_SIZE])>,
         verify: Option<FileCheck<'_>>,
+        every_block: bool,
     ) -> Result<(), CryptoError> {
         self.index.epoch = self.index.epoch.saturating_add(1);
         let (range_start, range_end) = self.range();
@@ -553,6 +585,30 @@ impl UnlockedVault {
             }
         }
 
+        let mut resealed = Vec::new();
+        let before = if every_block { self.read_own_file()? } else { Vec::new() };
+        if every_block {
+            let written: HashSet<u32> = extra_blocks.iter().map(|(b, _)| *b).collect();
+            for blk in (range_start..range_end).filter(|b| !all_used.contains(b)) {
+                extra_blocks.push((blk, random_array::<BLOCK_SIZE>()?));
+            }
+            for meta in self.index.entries.iter().filter(|e| !written.contains(&e.block_index)) {
+                let (blk, epoch) = (meta.block_index, meta.entry_epoch);
+                let old = block_of(&before, blk)?;
+                let sealed = self.masked_root.with_unmasked(|root| {
+                    let (outer, inner) = derive_block_keys(root, blk, epoch);
+                    // A damaged entry stays as it is: it must not keep the keys from changing.
+                    open_block(&outer, &inner, blk, epoch, old)
+                        .ok()
+                        .map(|plain| seal_block(&outer, &inner, blk, epoch, &plain))
+                })?;
+                if let Some(sealed) = sealed {
+                    extra_blocks.push((blk, sealed?));
+                    resealed.push((blk, epoch));
+                }
+            }
+        }
+
         // Every save is read back before it replaces the file: the new index must open with
         // this vault's key and be the index just written.
         let (epoch, entry_count) = (self.index.epoch, self.index.entries.len());
@@ -570,6 +626,20 @@ impl UnlockedVault {
                 return Err(CryptoError::InvalidFormat(
                     "verification of the saved file failed: index".into(),
                 ));
+            }
+            for &(blk, epoch) in &resealed {
+                let new = read_block_from_file(tmp, blk)?;
+                let old = block_of(&before, blk)?;
+                let same = masked_root.with_unmasked(|root| {
+                    let (outer, inner) = derive_block_keys(root, blk, epoch);
+                    let open = |block| open_block(&outer, &inner, blk, epoch, block);
+                    Ok::<bool, CryptoError>(*open(&new)? == *open(old)?)
+                })??;
+                if !same {
+                    return Err(CryptoError::InvalidFormat(
+                        "verification of the saved file failed: entry".into(),
+                    ));
+                }
             }
             Ok(())
         };
@@ -693,6 +763,20 @@ pub fn open_container(
     path: &Path,
     creds: &UnlockCredentials<'_>,
 ) -> Result<UnlockedVault, CryptoError> {
+    open_slots(path, creds, &[SlotKind::Hidden, SlotKind::Decoy])
+}
+
+/// Opens only the Decoy slot, with the alternative password.
+pub fn open_decoy(path: &Path, password: &[u8], profile: KdfProfile) -> Result<UnlockedVault, CryptoError> {
+    let creds = UnlockCredentials { password, keyfile_hash: None, tpm_secret: None, profile };
+    open_slots(path, &creds, &[SlotKind::Decoy])
+}
+
+fn open_slots(
+    path: &Path,
+    creds: &UnlockCredentials<'_>,
+    slots: &[SlotKind],
+) -> Result<UnlockedVault, CryptoError> {
     let lock = lock_vault(path)?;
     let mut file = File::open(path)?;
     let len = file.metadata()?.len();
@@ -708,7 +792,7 @@ pub fn open_container(
 
     let mask = derive_envelope_mask(creds.tpm_secret, creds.keyfile_hash);
 
-    for slot in [SlotKind::Hidden, SlotKind::Decoy] {
+    for &slot in slots {
         let salt_offset = match slot {
             SlotKind::Decoy => 0,
             SlotKind::Hidden => 32,
@@ -749,6 +833,8 @@ pub fn open_container(
                 opened_by: OpenedBy::LegacyV1,
                 update_window_started: None,
                 hardware_event: None,
+                old_positions: false,
+                format_renewed: None,
                 index,
             });
         }
@@ -907,6 +993,13 @@ pub(crate) fn read_block_from_file(
 /// Writes `blocks` into a copy of the file and replaces the file with it. Refuses when the file
 /// on disk no longer has `expected` as fingerprint (another program changed it). Returns the new
 /// file's fingerprint.
+fn block_of(data: &[u8], blk: u32) -> Result<&[u8; BLOCK_SIZE], CryptoError> {
+    let start = blk as usize * BLOCK_SIZE;
+    data.get(start..start + BLOCK_SIZE)
+        .and_then(|b| b.try_into().ok())
+        .ok_or_else(|| CryptoError::InvalidFormat("block outside the container".into()))
+}
+
 fn write_blocks_atomically(
     path: &Path,
     blocks: &[(u32, [u8; BLOCK_SIZE])],

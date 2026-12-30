@@ -586,8 +586,6 @@
 > Master password of the new vault
 = Parola alternativă
 > Alternative password
-= Parola alternativă deschide un seif-momeală, separat de cel adevărat. Trebuie să fie diferită de parola principală.
-> The alternative password opens a decoy vault, separate from the real one. It must be different from the master password.
 = Parola alternativă trebuie să fie diferită de parola principală.
 > The alternative password must be different from the master password.
 = Parolele nu coincid.
@@ -966,8 +964,6 @@
 > The vault is in the old format (v1). The password can be changed after migrating to the new format, from “Chip and recovery”.
 = Mergi la Cip și recuperare
 > Go to Chip and recovery
-= Parola acestui seif nu se schimbă de aici.
-> The password of this vault is not changed here.
 = Îți trebuie parola de acum. Codurile de recuperare rămân aceleași. Copiile de rezervă făcute până acum se deschid în continuare cu parola veche.
 > You need the current password. The recovery codes stay the same. Backups made until now still open with the old password.
 = Fișierul-cheie rămâne același.
@@ -996,8 +992,6 @@
 > The new password is the same as the current one.
 = Parola principală a fost schimbată. De acum seiful se deschide cu parola nouă; codurile de recuperare au rămas aceleași.
 > The master password was changed. From now on the vault opens with the new password; the recovery codes stayed the same.
-= Nimic de arătat aici pentru acest seif.
-> Nothing to show here for this vault.
 = Seiful
 > The vault
 = Format nou (v2), legat de cipul TPM
@@ -1282,6 +1276,10 @@
 > The vault did not open: {other}
 = Starea de pornire s-a schimbat după actualizare. Seiful s-a deschis prin pregătirea pentru actualizare și a fost legat de noua stare; pregătirea s-a încheiat.
 > The startup state changed after the update. The vault opened through the update preparation and was bound to the new state; the preparation has ended.
+= Umbra a trecut seiful la un format mai sigur; parola și codurile de recuperare sunt aceleași. Copiile de rezervă făcute până acum au rămas în formatul vechi: dacă a putut ajunge altcineva la ele, schimbă parola principală și șterge-le.
+> Umbra moved the vault to a safer format; the password and the recovery codes are the same. The backup copies made until now stayed in the old format: if someone else could have reached them, change the master password and delete them.
+= Seiful e deschis, dar trecerea lui la formatul mai sigur nu a reușit ({detail}). Fișierul nu s-a schimbat; Umbra reîncearcă la următoarea deblocare.
+> The vault is open, but moving it to the safer format did not succeed ({detail}). The file did not change; Umbra tries again at the next unlock.
 = Pregătirea pentru actualizare s-a încheiat fără să fie folosită (calculatorul a repornit fără schimbarea stării de pornire, sau au trecut 7 zile). Secretul din cip a fost înlocuit.
 > The update preparation ended without being used (the computer restarted without a change of startup state, or 7 days passed). The secret in the chip was replaced.
 = Seiful e deschis, dar re-sigilarea în cipul TPM nu a reușit ({detail}). Fișierul nu s-a schimbat; Umbra reîncearcă la următoarea deblocare.
@@ -1580,6 +1578,28 @@
 > This vault is in the old format (v1), and its binding to the chip does not protect it from other programs running under your Windows account. Migrate it to the new format from “Chip and recovery”.
 = Seiful e în formatul vechi (v1). Migrează-l la formatul nou din „Cip și recuperare”: primești coduri de recuperare noi și îl poți lega de cipul calculatorului.
 > This vault is in the old format (v1). Migrate it to the new format from “Chip and recovery”: you get new recovery codes and can bind it to this computer's chip.
+= Setările nu au putut fi salvate ({e}): la următoarea pornire vor fi cele dinainte.
+> The settings could not be saved ({e}): the next time Umbra starts, the previous ones will be used.
+= la {with_history} elemente, fișierul KeePass are și istoricul parolelor vechi, pe care Umbra nu îl aduce.
+> for {with_history} items, the KeePass file also has the history of old passwords, which Umbra does not bring in.
+= Etichete
+> Tags
+= Coloana {}
+> Column {}
+= aceste rânduri din fișier au mai multe coloane decât antetul: {}{more}. Probabil o parolă sau o notă are o virgulă și nu e scrisă între ghilimele: verifică parolele lor. Bucățile în plus sunt la „Coloana …”, în fiecare element.
+> these lines of the file have more columns than its header: {}{more}. A password or a note probably has a comma and is not in quotes: check their passwords. The extra pieces are at “Column …”, in each item.
+= {empty} elemente Firefox fără parolă au fost sărite.
+> {empty} Firefox items without a password were skipped.
+= Parola alternativă deschide un seif-momeală, separat de cel adevărat. Trebuie să fie diferită de parola principală.\nMomeala ajută doar în fața cuiva care nu cunoaște Umbra.
+> The alternative password opens a decoy vault, separate from the real one. It must be different from the master password.\nThe decoy helps only against someone who does not know Umbra.
+= Seiful-momeală ajută doar în fața cuiva care nu cunoaște Umbra: din fișier se poate afla că există și un seif principal, iar parola alternativă se poate ghici și fără cip.
+> The decoy vault helps only against someone who does not know Umbra: the file can show that there is also a main vault, and the alternative password can be guessed without the chip.
+= Schimbarea nu a reușit. Nimic nu s-a schimbat.
+> The change did not succeed. Nothing was changed.
+= Setul nou de coduri nu a putut fi făcut. Nimic nu s-a schimbat.
+> The new set of codes could not be made. Nothing was changed.
+= Seiful acesta e mai vechi decât cel deschis ultima dată pe acest calculator: îi lipsesc ultimele schimbări. Dacă nu tu ai pus la loc o copie veche, caută seiful nou înainte să lucrezi în el.
+> This vault is older than the one opened last on this computer: the latest changes are missing. If you did not put an old copy back yourself, look for the newer vault before you work in this one.
 =* Seiful e un singur fișier criptat. În el stau elementele: conturi și note secrete. Le așezi în dosare și le găsești cu „Căutare”.
 > The vault is a single encrypted file. It holds your items: accounts and secret notes. You put them in folders and find them with “Search”.
 =* În meniul Fișier, apasă „Element nou”. La „Tip” alegi între cont și notă secretă.

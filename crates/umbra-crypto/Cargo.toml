@@ -3,6 +3,7 @@ name = "umbra-crypto"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
 
 [features]
 # The fast key derivation of the tests. Only under [dev-dependencies], never in a program.

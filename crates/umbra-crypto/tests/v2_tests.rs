@@ -4,15 +4,16 @@
 //! checked, and an object sealed on one device cannot be loaded on another.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use umbra_crypto::{
     create_container, create_container_v2, hardware_kind_v2, migrate_v1_to_v2, open_container, open_container_v2,
-    open_container_v2_at, open_with_recovery, random_array, split_secret, AuthCredentials,
+    old_format_copies, open_container_v2_at, open_with_recovery, random_array, split_secret, AuthCredentials,
     CreateContainerOptions, CreateV2Options, CryptoError, HardwareEvent, HardwareSealer, HwError,
     KdfProfile, OpenedBy, RecoveryCode, RecoveryKit, SealPolicy, SecretString, SlotKind,
     UnlockCredentials, VaultEntrySecret, VaultIndex, VaultIndexEntry, HW_KIND_NONE, HW_KIND_TPM2,
-    UPDATE_WINDOW_SECONDS,
+    write_old_positions, UPDATE_WINDOW_SECONDS,
 };
 use zeroize::Zeroizing;
 
@@ -1192,5 +1193,302 @@ fn an_empty_password_is_refused_everywhere() {
     drop(v);
     assert!(accepted.is_empty(), "accepted: {accepted:?}");
     assert!(open_container_v2(&path, &auth(b"parola"), None).is_ok(), "a refusal changes nothing");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Where slot A is (UV-01): several copies of the file must say nothing about the password
+// ---------------------------------------------------------------------------------------------
+
+/// Runs `f` as Umbra 1.0.1 would: slot A at a position derived from the password.
+fn in_the_old_format<T>(f: impl FnOnce() -> T) -> T {
+    write_old_positions(true);
+    let out = f();
+    write_old_positions(false);
+    out
+}
+
+/// Position `k` of a key block, worked out from `key` as anyone with the file can.
+fn position(context: &str, key: &[u8], k: u32, range: (u32, u32)) -> u32 {
+    let mut h = blake3::Hasher::new_derive_key(context);
+    h.update(key);
+    h.update(&k.to_le_bytes());
+    let digest = *h.finalize().as_bytes();
+    let v = u64::from_le_bytes(digest[..8].try_into().unwrap());
+    range.0 + (v % (range.1 - range.0) as u64) as u32
+}
+
+fn changed_blocks(a: &[u8], b: &[u8]) -> HashSet<u32> {
+    let blocks = a.chunks(4096).zip(b.chunks(4096));
+    (0u32..).zip(blocks).filter(|(_, (a, b))| a != b).map(|(i, _)| i).collect()
+}
+
+const GUESSED: &[u8] = b"cuvant-1234";
+
+/// Whether the first `tries` positions of the right password, and of how many wrong ones out of
+/// 20 000, are all in blocks that changed between the copies `a` and `b`.
+fn sorted_out(a: &[u8], b: &[u8], tries: u32) -> (bool, u32) {
+    let total = (a.len() / 4096) as u32;
+    let range = (total / 3, total);
+    let changed = changed_blocks(a, b);
+    let slot_a = |p: &[u8], k| position("umbra-vault-v2-position-auth-slot", p, k, range);
+    let fits = |p: &[u8]| (0..tries).all(|k| changed.contains(&slot_a(p, k)));
+    // Random keys for the wrong passwords: Argon2 does not change how many fit.
+    let wrong = (0..20_000u32).filter(|i| fits(blake3::hash(&i.to_le_bytes()).as_bytes())).count();
+    let salt: [u8; 32] = a[32..64].try_into().unwrap();
+    let p = umbra_crypto::kdf::derive_auth_key(GUESSED, None, &salt, KdfProfile::TestOnly).unwrap();
+    (fits(&p[..]), wrong as u32)
+}
+
+/// The attack of the audit report: a copy, some ordinary work, an update preparation, a copy.
+/// True when it keeps the right password and drops more than half of the wrong ones.
+fn two_copies_sort_out_wrong_passwords() -> bool {
+    let dir = test_dir("two_copies");
+    let path = dir.join("vault.bin");
+    let tpm = FakeTpm::new();
+    create_container_v2(CreateV2Options {
+        path: &path,
+        total_blocks: 2048,
+        auth: auth(GUESSED),
+        profile: KdfProfile::TestOnly,
+        hardware: Some(&tpm),
+        decoy_creds: None,
+    })
+    .unwrap();
+    let mut vault = open_container_v2(&path, &auth(GUESSED), Some(&tpm)).unwrap();
+    vault.batch_upsert_entries((0..40).map(|i| entry(&format!("e{i}"), "x")).collect()).unwrap();
+    let first = fs::read(&path).unwrap();
+    for i in 0..8 {
+        vault.upsert_entry(entry(&format!("e{i}"), "y")).unwrap();
+    }
+    vault.prepare_for_update(&auth(GUESSED), &tpm).unwrap();
+    drop(vault);
+    let second = fs::read(&path).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    let (right, wrong) = sorted_out(&first, &second, 2);
+    right && wrong < 10_000
+}
+
+#[test]
+fn two_copies_do_not_sort_out_wrong_passwords() {
+    let count = || (0..5).filter(|_| two_copies_sort_out_wrong_passwords()).count();
+    // The right password can fit by chance, as rarely as a wrong one.
+    let new = count();
+    assert!(new < 3, "{new} of 5");
+    // The same attack works on the old format.
+    let old = in_the_old_format(count);
+    assert!(old >= 3, "{old} of 5");
+}
+
+/// However many copies there are, the block that never changes is where the salt says, for any
+/// password. (By then most positions of wrong passwords had changed in the old format.)
+#[test]
+fn slot_a_is_where_the_salt_says() {
+    let dir = test_dir("slot_a");
+    let path = dir.join("vault.bin");
+    let tpm = FakeTpm::new();
+    let range = (BLOCKS / 3, BLOCKS);
+    let found = |context: &str| {
+        let vault = open_container_v2(&path, &auth(GUESSED), Some(&tpm)).unwrap();
+        let slot_a = vault.index.key_layout.unwrap().auth_block;
+        let salt: [u8; 32] = fs::read(&path).unwrap()[32..64].try_into().unwrap();
+        let p = umbra_crypto::kdf::derive_auth_key(GUESSED, None, &salt, KdfProfile::TestOnly).unwrap();
+        let near = |key: &[u8]| (0..4).any(|k| position(context, key, k, range) == slot_a);
+        (near(&salt), near(&p[..]))
+    };
+    in_the_old_format(|| {
+        create(&path, GUESSED, Some(&tpm));
+        assert_eq!(found("umbra-vault-v2-position-auth-slot"), (false, true));
+    });
+    assert_eq!(found("umbra-vault-v3-position-auth-slot"), (true, false));
+    fs::remove_file(&path).unwrap();
+    create(&path, GUESSED, Some(&tpm));
+    assert_eq!(found("umbra-vault-v3-position-auth-slot"), (true, false));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// Every block of the main vault but one (slot R) was written again; block 0 and the decoy's
+/// region were not.
+fn assert_all_written_again(before: &[u8], after: &[u8]) {
+    let total = (before.len() / 4096) as u32;
+    let changed = changed_blocks(before, after);
+    assert!(changed.iter().all(|&b| b == 0 || b >= total / 3), "the decoy's region changed");
+    let hidden = changed.iter().filter(|&&b| b >= total / 3).count() as u32;
+    assert_eq!(hidden, total - total / 3 - 1);
+}
+
+fn create_with(path: &Path, creds: AuthCredentials<'_>, tpm: &FakeTpm, decoy: bool) -> RecoveryKit {
+    create_container_v2(CreateV2Options {
+        path,
+        total_blocks: BLOCKS,
+        auth: creds,
+        profile: KdfProfile::TestOnly,
+        hardware: Some(tpm),
+        decoy_creds: decoy.then(decoy_creds),
+    })
+    .unwrap()
+}
+
+#[test]
+fn an_old_vault_moves_to_the_new_positions_when_it_opens() {
+    for (decoy, keyfile) in [(false, None), (true, None), (true, Some([7u8; 32])), (false, Some([9u8; 32]))] {
+        let dir = test_dir("renew");
+        let path = dir.join("vault.bin");
+        let tpm = FakeTpm::new();
+        let creds = |password| AuthCredentials { password, keyfile_hash: keyfile.as_ref() };
+        let kit = in_the_old_format(|| {
+            let kit = create_with(&path, creds(b"parola"), &tpm, decoy);
+            let mut vault = open_container_v2(&path, &creds(b"parola"), Some(&tpm)).unwrap();
+            assert!(vault.has_old_positions());
+            // Enough for an index of several blocks.
+            vault.batch_upsert_entries((0..90).map(|i| entry(&format!("e{i}"), &format!("p{i}"))).collect()).unwrap();
+            kit
+        });
+        let before = fs::read(&path).unwrap();
+
+        // A wrong password moves nothing.
+        assert!(open_container_v2(&path, &creds(b"gresita"), Some(&tpm)).is_err());
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert!(old_format_copies(&path).is_empty());
+
+        let vault = open_container_v2(&path, &creds(b"parola"), Some(&tpm)).unwrap();
+        assert_eq!(vault.format_renewed(), Some(&Ok(())));
+        assert!(!vault.has_old_positions() && vault.hardware_event().is_none());
+        for i in 0..90 {
+            assert_eq!(vault.read_entry(&format!("e{i}")).unwrap().password.expose(), format!("p{i}"));
+        }
+        drop(vault);
+        let after = fs::read(&path).unwrap();
+        assert_all_written_again(&before, &after);
+        assert_eq!(before[..4096], after[..4096], "salts and recovery commitments stay");
+        // The copy made first is the old file, whole.
+        let copies = old_format_copies(&path);
+        assert_eq!(copies.len(), 1);
+        assert_eq!(fs::read(&copies[0]).unwrap(), before);
+
+        // The next opening changes nothing.
+        let vault = open_container_v2(&path, &creds(b"parola"), Some(&tpm)).unwrap();
+        assert!(vault.format_renewed().is_none() && vault.entries().len() == 90);
+        drop(vault);
+        assert_eq!(fs::read(&path).unwrap(), after);
+        assert!(open_with_recovery(&path, &pick(&kit, 0, 2)).is_ok(), "the recovery codes stay valid");
+        if decoy {
+            assert_eq!(open_container(&path, &decoy_creds()).unwrap().slot(), SlotKind::Decoy);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn a_move_that_fails_leaves_the_old_vault_open_and_unchanged() {
+    let dir = test_dir("renew_fails");
+    let path = dir.join("vault.bin");
+    let tpm = FakeTpm::new();
+    in_the_old_format(|| create(&path, b"parola", Some(&tpm)));
+    let before = fs::read(&path).unwrap();
+    tpm.fail_seal.set(true);
+    let vault = open_container_v2(&path, &auth(b"parola"), Some(&tpm)).unwrap();
+    assert!(matches!(vault.format_renewed(), Some(Err(_))) && vault.has_old_positions());
+    drop(vault);
+    assert_eq!(fs::read(&path).unwrap(), before);
+    assert!(old_format_copies(&path).is_empty());
+
+    // Cut off after the copy: the file is the old one, and the copy stays beside it.
+    tpm.fail_seal.set(false);
+    fs::copy(&path, dir.join("vault.bin.format-vechi")).unwrap();
+    let vault = open_container_v2(&path, &auth(b"parola"), Some(&tpm)).unwrap();
+    assert_eq!(vault.format_renewed(), Some(&Ok(())));
+    assert_eq!(old_format_copies(&path).len(), 2);
+
+    // A copy from before, brought back, moves too.
+    let mut vault = vault;
+    vault.restore_from_copy(&old_format_copies(&path)[0]).unwrap();
+    drop(vault);
+    let vault = open_container_v2(&path, &auth(b"parola"), Some(&tpm)).unwrap();
+    assert_eq!(vault.format_renewed(), Some(&Ok(())));
+    drop(vault);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn an_open_update_window_outlives_the_move() {
+    let tpm = FakeTpm::new();
+    let old = || in_the_old_format(|| vault_with_window("renew_window", &tpm));
+    let started = |path: &Path| open_at(path, b"parola-zilnica", &tpm, NOW + 100).unwrap();
+
+    let (dir, path) = old();
+    let vault = started(&path);
+    assert_eq!(vault.format_renewed(), Some(&Ok(())));
+    assert_eq!(vault.update_window_started(), Some(NOW), "the window stays open");
+    drop(vault);
+    tpm.update_firmware();
+    let vault = open_at(&path, b"parola-zilnica", &tpm, NOW + 200).unwrap();
+    assert_eq!(vault.hardware_event(), Some(&HardwareEvent::ResealedAfterUpdate));
+    drop(vault);
+    fs::remove_dir_all(dir).unwrap();
+
+    // Both at once: the boot state changed while the vault was still in the old format.
+    let (dir, path) = old();
+    tpm.update_firmware();
+    let vault = started(&path);
+    assert_eq!(vault.hardware_event(), Some(&HardwareEvent::ResealedAfterUpdate));
+    assert_eq!(vault.format_renewed(), Some(&Ok(())));
+    assert!(vault.update_window_started().is_none());
+    drop(vault);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn changing_the_keys_of_an_old_vault_writes_all_of_it_again() {
+    // Without a chip opening changes nothing; the password change does.
+    let dir = test_dir("renew_no_chip");
+    let path = dir.join("vault.bin");
+    in_the_old_format(|| create(&path, b"parola", None));
+    let before = fs::read(&path).unwrap();
+    let mut vault = open_container_v2(&path, &auth(b"parola"), None).unwrap();
+    assert!(vault.format_renewed().is_none() && vault.has_old_positions());
+    assert_eq!(fs::read(&path).unwrap(), before);
+    vault.upsert_entry(entry("e1", "a")).unwrap();
+    vault.change_password(&auth(b"parola"), b"alta", None).unwrap();
+    assert!(!vault.has_old_positions());
+    assert_all_written_again(&before, &fs::read(&path).unwrap());
+    drop(vault);
+    let vault = open_container_v2(&path, &auth(b"alta"), None).unwrap();
+    assert!(!vault.has_old_positions() && vault.read_entry("e1").is_ok());
+    drop(vault);
+    fs::remove_dir_all(dir).unwrap();
+
+    // Opened with the recovery codes, on another computer.
+    let dir = test_dir("renew_recovery");
+    let path = dir.join("vault.bin");
+    let kit = in_the_old_format(|| create(&path, b"parola", Some(&FakeTpm::new())));
+    let before = fs::read(&path).unwrap();
+    let other = FakeTpm::new();
+    let mut vault = open_with_recovery(&path, &pick(&kit, 0, 1)).unwrap();
+    vault.complete_recovery(&auth(b"noua"), KdfProfile::TestOnly, Some(&other)).unwrap();
+    drop(vault);
+    let changed = changed_blocks(&before, &fs::read(&path).unwrap());
+    assert_eq!(changed.iter().filter(|&&b| b >= BLOCKS / 3).count() as u32, BLOCKS - BLOCKS / 3);
+    assert!(open_container_v2(&path, &auth(b"noua"), Some(&other)).unwrap().format_renewed().is_none());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_damaged_entry_does_not_stop_the_move() {
+    let dir = test_dir("renew_damaged");
+    let path = dir.join("vault.bin");
+    let tpm = FakeTpm::new();
+    in_the_old_format(|| {
+        create(&path, b"parola", Some(&tpm));
+        let mut vault = open_container_v2(&path, &auth(b"parola"), Some(&tpm)).unwrap();
+        vault.batch_upsert_entries(vec![entry("bun", "a"), entry("stricat", "b")]).unwrap();
+        let block = vault.entries().iter().find(|e| e.id == "stricat").unwrap().block_index;
+        drop(vault);
+        overwrite_block(&path, block);
+    });
+    let vault = open_container_v2(&path, &auth(b"parola"), Some(&tpm)).unwrap();
+    assert_eq!(vault.format_renewed(), Some(&Ok(())));
+    assert!(vault.read_entry("bun").is_ok() && vault.read_entry("stricat").is_err());
+    drop(vault);
     fs::remove_dir_all(dir).unwrap();
 }

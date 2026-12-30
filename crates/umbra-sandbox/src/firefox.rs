@@ -14,7 +14,7 @@ use crate::des::TripleDes;
 use aes::cipher::{generic_array::GenericArray, BlockDecrypt, KeyInit};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use hmac::{Hmac, Mac};
-use rusqlite::{Connection, DatabaseName};
+use rusqlite::Connection;
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
 use umbra_sandbox::protocol::{
@@ -56,7 +56,7 @@ pub fn import_firefox(
     }
 
     let mut entries = Vec::new();
-    let mut unreadable = 0usize;
+    let (mut unreadable, mut empty) = (0usize, 0usize);
     for login in &list {
         let text = |name: &str| login[name].as_str().unwrap_or("").to_owned();
         let decrypted = (|| {
@@ -69,6 +69,7 @@ pub fn import_firefox(
             continue;
         };
         if password.is_empty() {
+            empty += 1;
             continue;
         }
         let url = text("hostname");
@@ -98,7 +99,10 @@ pub fn import_firefox(
             "{unreadable} elemente Firefox nu au putut fi decriptate și au fost sărite."
         ));
     }
-    Ok(ImportResponse { entries, warnings, left_behind: unreadable > 0 })
+    if empty > 0 {
+        warnings.push(tf!("{empty} elemente Firefox fără parolă au fost sărite."));
+    }
+    Ok(ImportResponse { entries, warnings, left_behind: unreadable + empty > 0 })
 }
 
 /// Checks the primary password and decrypts every key of the profile, with its id.
@@ -158,7 +162,7 @@ fn open_in_memory(db: &[u8]) -> Result<Connection, String> {
     unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr.as_ptr(), bytes.len()) };
     let data = unsafe { OwnedData::from_raw_nonnull(ptr, bytes.len()) };
     let mut conn = Connection::open_in_memory().map_err(|e| e.to_string())?;
-    conn.deserialize(DatabaseName::Main, data, true)
+    conn.deserialize(rusqlite::MAIN_DB, data, true)
         .map_err(|e| tf!("key4.db nu poate fi citit: {e}"))?;
     Ok(conn)
 }
@@ -591,6 +595,24 @@ mod tests {
         assert_eq!(res.entries[0].username, "ana@example.com");
         assert_eq!(res.entries[0].password, "Parolă-ă1!");
         assert_eq!(res.warnings.len(), 1, "the broken entry is reported");
+    }
+
+    /// UV-04: an account without a password is told, and the source then stays.
+    #[test]
+    fn an_account_without_a_password_is_told() {
+        let login_key = [6u8; 32];
+        let field = |text: &str| login_field(&login_key, true, text);
+        let login = |id: u32, password: &str| {
+            serde_json::json!({ "id": id, "hostname": "https://a.ro", "encryptedUsername": field("ana"), "encryptedPassword": field(password) })
+        };
+        let json = |list: Vec<serde_json::Value>| serde_json::json!({ "nextId": 9, "logins": list }).to_string().into_bytes();
+        let db = key4("", true, &login_key);
+        let all = import_firefox(&json(vec![login(1, "p")]), &db, None).unwrap();
+        assert!(!all.left_behind && all.warnings.is_empty());
+        let some = import_firefox(&json(vec![login(1, "p"), login(2, "")]), &db, None).unwrap();
+        assert_eq!(some.entries.len(), 1);
+        assert!(some.left_behind);
+        assert!(some.warnings.len() == 1 && some.warnings[0].starts_with("1 "), "{:?}", some.warnings);
     }
 
     #[test]

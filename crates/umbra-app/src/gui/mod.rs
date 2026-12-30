@@ -188,6 +188,10 @@ pub struct UmbraGuiApp {
     /// How many backup copies are kept.
     copies_kept: usize,
     coffee: coffee::Coffee,
+    /// The settings could not be written: said on the next frame, over what the click itself said.
+    settings_trouble: Option<String>,
+    /// The version of the open vault noted last (`versions`).
+    version_noted: Option<u64>,
     /// What the copies written outside the window report.
     copies_link: (std::sync::mpsc::Sender<Result<(), String>>, std::sync::mpsc::Receiver<Result<(), String>>),
     /// Wakes the window when such work ends.
@@ -823,6 +827,8 @@ impl UmbraGuiApp {
                 .copies_kept
                 .unwrap_or(vault_backup::KEEP)
                 .clamp(*vault_backup::KEEP_RANGE.start(), *vault_backup::KEEP_RANGE.end()),
+            settings_trouble: None,
+            version_noted: None,
             copies_link: std::sync::mpsc::channel(),
             wake: None,
             migrate_use_tpm: tpm2_available,
@@ -931,6 +937,7 @@ impl UmbraGuiApp {
     }
 
     fn panic_lock(&mut self) {
+        self.note_version();
         self.start_copies();
         self.vault = None;
         self.unlock_box_gen = self.unlock_box_gen.wrapping_add(1);
@@ -986,8 +993,8 @@ impl UmbraGuiApp {
         self.status_banner = Some((t!("Seiful a fost blocat; cheile au fost șterse din memorie.").into(), false));
     }
 
-    /// Locks because a drive was pulled out.
-    fn lock_for_drive(&mut self, text: &str) {
+    /// Locks, with the reason.
+    fn lock_saying(&mut self, text: &str) {
         self.panic_lock();
         self.status_banner = Some((text.into(), false));
     }
@@ -1218,7 +1225,16 @@ impl UmbraGuiApp {
         }
     }
 
-    fn remember_settings(&self) {
+    /// Notes the open vault's version when something was saved.
+    fn note_version(&mut self) {
+        let Some(vault) = &self.vault else { return };
+        if self.version_noted != Some(vault.version()) {
+            self.version_noted = Some(vault.version());
+            crate::versions::saved(vault);
+        }
+    }
+
+    fn remember_settings(&mut self) {
         let settings = UiSettings {
             vault_path: Some(places::to_stored(&self.vault_path_str)),
             keyfile_path: Some(places::to_stored(&self.keyfile_path_str)),
@@ -1234,10 +1250,10 @@ impl UmbraGuiApp {
         };
         if let Ok(json) = serde_json::to_vec_pretty(&settings) {
             let path = places::settings_path();
-            if let Some(parent) = path.parent() {
-                let _ = std::fs::create_dir_all(parent);
+            let made = path.parent().map_or(Ok(()), std::fs::create_dir_all);
+            if let Err(e) = made.and_then(|()| umbra_crypto::files::replace_file(&path, &json)) {
+                self.settings_trouble = Some(tf!("Setările nu au putut fi salvate ({e}): la următoarea pornire vor fi cele dinainte."));
             }
-            let _ = std::fs::write(path, json);
         }
     }
 
@@ -1319,6 +1335,10 @@ impl eframe::App for UmbraGuiApp {
 
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         self.apply_capture_protection(frame);
+        self.note_version();
+        if let Some(text) = self.settings_trouble.take() {
+            self.status_banner = Some((text, true));
+        }
         // The window runs maximized: asked on the first frame (the window is visible only then)
         // and again after each password on the secure desktop.
 
@@ -1361,7 +1381,6 @@ impl eframe::App for UmbraGuiApp {
             let was_open =
                 self.vault.is_some() || self.recovery_pending.is_some() || self.ceremony.is_some();
             if was_open {
-                self.panic_lock();
                 let why = match reason {
                     LockReason::Session(umbra_win::SessionEvent::Locked) => {
                         t!("sesiunea Windows a fost blocată")
@@ -1377,10 +1396,7 @@ impl eframe::App for UmbraGuiApp {
                     }
                     LockReason::Idle => t!("inactivitate"),
                 };
-                self.status_banner = Some((
-                    tf!("Seif blocat automat ({why}). Cheia a fost ștearsă din memorie."),
-                    false,
-                ));
+                self.lock_saying(&tf!("Seif blocat automat ({why}). Cheia a fost ștearsă din memorie."));
             }
         }
 
@@ -1397,17 +1413,16 @@ impl eframe::App for UmbraGuiApp {
         // Idle auto-lock, and the drives with the vault or its key file, while unlocked
         if self.vault.is_some() || self.recovery_pending.is_some() {
             if self.last_activity.elapsed() >= Duration::from_secs(self.idle_lock_secs) {
-                self.panic_lock();
-                self.status_banner = Some((t!("Seiful s-a blocat după inactivitate.").into(), false));
+                self.lock_saying(t!("Seiful s-a blocat după inactivitate."));
             } else if self.vault_drive.is_some() || self.key_in_use.as_ref().is_some_and(|k| k.drive.is_some()) {
                 if self.last_usb_check.elapsed() >= Duration::from_secs(1) {
                     self.last_usb_check = Instant::now();
                     let sticks = umbra_win::list_removable_drives();
                     let gone = |serial: u32| !sticks.iter().any(|d| d.volume_serial == serial);
                     if self.key_in_use.as_ref().and_then(|k| k.drive).is_some_and(gone) {
-                        self.lock_for_drive(t!("Stick-ul cu fișierul-cheie a fost scos: seiful s-a blocat."));
+                        self.lock_saying(t!("Stick-ul cu fișierul-cheie a fost scos: seiful s-a blocat."));
                     } else if self.vault_drive.is_some_and(gone) && !self.vault.as_ref().is_some_and(|v| v.path().exists()) {
-                        self.lock_for_drive(t!("Stick-ul pe care e seiful a fost scos: seiful s-a blocat."));
+                        self.lock_saying(t!("Stick-ul pe care e seiful a fost scos: seiful s-a blocat."));
                     }
                 }
             }
@@ -1593,6 +1608,13 @@ impl UmbraGuiApp {
                                 ui.label(t!("Parolă alternativă (opțional):"));
                                 secret_field(ui, "decoy_password_input", &mut self.decoy_password_input, 300.0, false, t!("Parolă alternativă (opțional):"));
                             }
+                            if self.want_decoy || !self.decoy_password_input.is_empty() {
+                                ui.label(
+                                    egui::RichText::new(t!("Seiful-momeală ajută doar în fața cuiva care nu cunoaște Umbra: din fișier se poate afla că există și un seif principal, iar parola alternativă se poate ghici și fără cip."))
+                                        .small()
+                                        .color(egui::Color32::YELLOW),
+                                );
+                            }
 
                             ui.add_enabled(
                                 self.tpm2_available,
@@ -1755,11 +1777,17 @@ impl UmbraGuiApp {
             self.key_in_use = self.keyfile_path().and_then(|_| self.find_key(vault.path()));
         }
         let key = self.key_in_use.clone().or_else(|| self.find_key(vault.path()));
-        self.vault_kind = vault_v2::vault_kind(vault.path(), key.as_ref().map(|k| k.path.as_path())).ok();
+        self.vault_kind = vault_v2::shown_kind(&vault, key.as_ref().map(|k| k.path.as_path()));
         if let Some(notice) = vault_v2::hardware_notice(&vault) {
             self.status_banner = Some(notice);
         } else if let Some(text) = vault_v2::old_format_notice(&vault) {
             self.status_banner = Some((text, false));
+        }
+        self.version_noted = Some(vault.version());
+        if crate::versions::opened(&vault) {
+            let rest = self.status_banner.take().map(|(t, _)| format!(" {t}")).unwrap_or_default();
+            let older = t!("Seiful acesta e mai vechi decât cel deschis ultima dată pe acest calculator: îi lipsesc ultimele schimbări. Dacă nu tu ai pus la loc o copie veche, caută seiful nou înainte să lucrezi în el.");
+            self.status_banner = Some((format!("{older}{rest}"), true));
         }
         let codes = match new_codes {
             Some(codes) => Some(codes),
@@ -1822,7 +1850,7 @@ impl UmbraGuiApp {
         let decoy = if self.want_decoy {
             match self.ask_secure(
                 t!("Parola alternativă"),
-                t!("Parola alternativă deschide un seif-momeală, separat de cel adevărat. Trebuie să fie diferită de parola principală."),
+                t!("Parola alternativă deschide un seif-momeală, separat de cel adevărat. Trebuie să fie diferită de parola principală.\nMomeala ajută doar în fața cuiva care nu cunoaște Umbra."),
                 true,
             ) {
                 SecureAsk::Got(p) => Some(p),
@@ -1868,7 +1896,6 @@ impl UmbraGuiApp {
         let kf = self.keyfile_path();
         let total_blocks = (self.size_mb_on_create * 1024 * 1024) / 4096;
         let profile = self.profile();
-        self.remember_settings();
 
         let res = vault_v2::create_vault_v2(vault_v2::CreateV2Params {
             path: &path,
@@ -1880,6 +1907,7 @@ impl UmbraGuiApp {
             profile,
         })
         .and_then(PrintableKit::from_kit);
+        self.remember_settings();
         match res {
             Ok(kit) => {
                 // Open the new vault immediately so first-time users land in the password manager.
@@ -3883,16 +3911,15 @@ impl UmbraGuiApp {
         };
         match umbra_win::awake(|| vault_backup::restore(vault, copy)) {
             Ok((entries, _before)) => {
+                crate::versions::went_back(vault);
                 // Nothing changed by the user: no copy at this lock.
                 self.vault = None;
                 // What is in memory describes the file from before: lock, then open the copy.
-                self.panic_lock();
-                self.status_banner = Some((
-                    tf!(
+                self.lock_saying(
+                    &tf!(
                         "Seiful a revenit la copia din {when} ({entries} elemente) și a fost blocat. Deschide-l cu parola valabilă la data copiei (sau cu codurile de recuperare de atunci). Starea de dinainte e păstrată ca o copie; o poți restaura la fel."
                     ),
-                    false,
-                ));
+                );
             }
             Err(e) => self.status_banner = Some((e, true)),
         }
@@ -3974,7 +4001,7 @@ pub fn run_gui() -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use umbra_win::memscan::count_secret_in_own_memory;
 

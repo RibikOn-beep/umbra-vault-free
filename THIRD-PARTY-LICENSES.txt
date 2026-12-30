@@ -1,4 +1,4 @@
-Umbra Vault uses the libraries below. Each keeps its own license, named in the list.
+Umbra Vault Free uses the libraries below. Each keeps its own license, named in the list.
 The full texts follow, as they come with the libraries. A library without a text of its own is used under the license named in the list, whose text appears below.
 
 ab_glyph 0.2.32: Apache-2.0, https://github.com/alexheretic/ab-glyph
@@ -64,6 +64,7 @@ fallible-iterator 0.3.0: MIT/Apache-2.0, https://github.com/sfackler/rust-fallib
 fallible-streaming-iterator 0.1.9: MIT/Apache-2.0, https://github.com/sfackler/fallible-streaming-iterator
 fdeflate 0.3.7: MIT OR Apache-2.0, https://github.com/image-rs/fdeflate
 flate2 1.1.11: MIT OR Apache-2.0, https://github.com/rust-lang/flate2-rs
+foldhash 0.2.0: Zlib, https://github.com/orlp/foldhash
 form_urlencoded 1.2.3: MIT OR Apache-2.0, https://github.com/servo/rust-url
 generic-array 0.14.7: MIT, https://github.com/fizyk20/generic-array.git
 getrandom 0.2.17: MIT OR Apache-2.0, https://github.com/rust-random/getrandom
@@ -74,8 +75,8 @@ glutin 0.32.3: Apache-2.0, https://github.com/rust-windowing/glutin
 glutin-winit 0.5.0: MIT, https://github.com/rust-windowing/glutin
 glutin_egl_sys 0.7.1: Apache-2.0, https://github.com/rust-windowing/glutin
 glutin_wgl_sys 0.6.1: Apache-2.0, https://github.com/rust-windowing/glutin
-hashbrown 0.14.5: MIT OR Apache-2.0, https://github.com/rust-lang/hashbrown
-hashlink 0.9.1: MIT OR Apache-2.0, https://github.com/kyren/hashlink
+hashbrown 0.17.2: MIT OR Apache-2.0, https://github.com/rust-lang/hashbrown
+hashlink 0.12.3: MIT OR Apache-2.0, https://github.com/djc/hashlink
 hex 0.4.3: MIT OR Apache-2.0, https://github.com/KokaKiwi/rust-hex
 hex-literal 1.1.0: MIT OR Apache-2.0, https://github.com/RustCrypto/utils
 hmac 0.12.1: MIT OR Apache-2.0, https://github.com/RustCrypto/MACs
@@ -95,7 +96,7 @@ itoa 1.0.19: MIT OR Apache-2.0, https://github.com/dtolnay/itoa
 keepass 0.8.21: MIT, https://github.com/sseemayer/keepass-rs
 libc 0.2.191: MIT OR Apache-2.0, https://github.com/rust-lang/libc
 libloading 0.8.9: ISC, https://github.com/nagisa/rust_libloading/
-libsqlite3-sys 0.30.1: MIT, https://github.com/rusqlite/rusqlite
+libsqlite3-sys 0.39.1: MIT, https://github.com/rusqlite/rusqlite
 litemap 0.8.3: Unicode-3.0, https://github.com/unicode-org/icu4x
 litrs 1.1.0: MIT OR Apache-2.0, https://github.com/LukasKalbertodt/litrs
 lock_api 0.4.14: MIT OR Apache-2.0, https://github.com/Amanieu/parking_lot
@@ -122,14 +123,14 @@ polyval 0.6.2: Apache-2.0 OR MIT, https://github.com/RustCrypto/universal-hashes
 potential_utf 0.1.6: Unicode-3.0, https://github.com/unicode-org/icu4x
 proc-macro2 1.0.107: MIT OR Apache-2.0, https://github.com/dtolnay/proc-macro2
 pxfm 0.1.30: BSD-3-Clause OR Apache-2.0, https://github.com/awxkee/pxfm
-quick-xml 0.37.5: MIT, https://github.com/tafia/quick-xml
+quick-xml 0.41.0: MIT, https://github.com/tafia/quick-xml
 quote 1.0.47: MIT OR Apache-2.0, https://github.com/dtolnay/quote
 rand_core 0.6.4: MIT OR Apache-2.0, https://github.com/rust-random/rand
 raw-window-handle 0.6.2: MIT OR Apache-2.0 OR Zlib, https://github.com/rust-windowing/raw-window-handle
 rfd 0.15.4: MIT, https://github.com/PolyMeilex/rfd
 rmp 0.8.15: MIT, https://github.com/3Hren/msgpack-rust
 rmp-serde 1.3.1: MIT, https://github.com/3Hren/msgpack-rust
-rusqlite 0.32.1: MIT, https://github.com/rusqlite/rusqlite
+rusqlite 0.41.1: MIT, https://github.com/rusqlite/rusqlite
 rust-argon2 3.0.0: MIT/Apache-2.0, https://github.com/sru-systems/rust-argon2
 ryu 1.0.23: Apache-2.0 OR BSL-1.0, https://github.com/dtolnay/ryu
 salsa20 0.10.2: MIT OR Apache-2.0, https://github.com/RustCrypto/stream-ciphers
@@ -177,6 +178,7 @@ windows-result 0.2.0: MIT OR Apache-2.0, https://github.com/microsoft/windows-rs
 windows-strings 0.1.0: MIT OR Apache-2.0, https://github.com/microsoft/windows-rs
 windows-sys 0.52.0: MIT OR Apache-2.0, https://github.com/microsoft/windows-rs
 windows-sys 0.59.0: MIT OR Apache-2.0, https://github.com/microsoft/windows-rs
+windows-sys 0.61.2: MIT OR Apache-2.0, https://github.com/microsoft/windows-rs
 windows-targets 0.52.6: MIT OR Apache-2.0, https://github.com/microsoft/windows-rs
 windows_x86_64_gnullvm 0.52.6: MIT OR Apache-2.0, https://github.com/microsoft/windows-rs
 winit 0.30.13: Apache-2.0, https://github.com/rust-windowing/winit
@@ -925,7 +927,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-ahash 0.8.17, arrayvec 0.7.9, base64 0.22.1, bitflags 2.13.2, cfg-if 1.0.5, crossbeam-utils 0.8.23, displaydoc 0.2.7, flate2 1.1.11, form_urlencoded 1.2.3, glow 0.14.2, hashbrown 0.14.5, idna 1.1.0, idna_adapter 1.2.2, lock_api 0.4.14, log 0.4.35, num-traits 0.2.19, once_cell 1.21.4, parking_lot 0.12.5, parking_lot_core 0.9.12, percent-encoding 2.3.2, png 0.18.1, rust-argon2 3.0.0, scopeguard 1.2.0, smallvec 1.16.6, smol_str 0.2.2, stable_deref_trait 1.2.1, ttf-parser 0.25.1, unicode-segmentation 1.14.0, url 2.5.9, uuid 1.29.3
+ahash 0.8.17, arrayvec 0.7.9, base64 0.22.1, bitflags 2.13.2, cfg-if 1.0.5, crossbeam-utils 0.8.23, displaydoc 0.2.7, flate2 1.1.11, form_urlencoded 1.2.3, glow 0.14.2, hashbrown 0.17.2, idna 1.1.0, idna_adapter 1.2.2, lock_api 0.4.14, log 0.4.35, num-traits 0.2.19, once_cell 1.21.4, parking_lot 0.12.5, parking_lot_core 0.9.12, percent-encoding 2.3.2, png 0.18.1, rust-argon2 3.0.0, scopeguard 1.2.0, smallvec 1.16.6, smol_str 0.2.2, stable_deref_trait 1.2.1, ttf-parser 0.25.1, unicode-segmentation 1.14.0, url 2.5.9, uuid 1.29.3
 ================================================================================
 
 Apache License
@@ -3837,6 +3839,30 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
+foldhash 0.2.0
+================================================================================
+
+Copyright (c) 2024 Orson Peters
+
+This software is provided 'as-is', without any express or implied warranty. In
+no event will the authors be held liable for any damages arising from the use of
+this software.
+
+Permission is granted to anyone to use this software for any purpose, including
+commercial applications, and to alter it and redistribute it freely, subject to
+the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not claim
+    that you wrote the original software. If you use this software in a product,
+    an acknowledgment in the product documentation would be appreciated but is
+    not required.
+
+2. Altered source versions must be plainly marked as such, and must not be
+    misrepresented as being the original software.
+
+3. This notice may not be removed or altered from any source distribution.
+
+================================================================================
 form_urlencoded 1.2.3
 ================================================================================
 
@@ -4441,7 +4467,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-hashbrown 0.14.5
+hashbrown 0.17.2
 ================================================================================
 
 Copyright (c) 2016 Amanieu d'Antras
@@ -4471,7 +4497,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-hashlink 0.9.1
+hashlink 0.12.3
 ================================================================================
 
 Apache License
@@ -4677,7 +4703,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ================================================================================
-hashlink 0.9.1
+hashlink 0.12.3
 ================================================================================
 
 This work is derived in part from the `linked-hash-map` crate, Copyright (c)
@@ -5197,10 +5223,10 @@ NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE US
 THIS SOFTWARE.
 
 ================================================================================
-libsqlite3-sys 0.30.1, rusqlite 0.32.1
+libsqlite3-sys 0.39.1, rusqlite 0.41.1
 ================================================================================
 
-Copyright (c) 2014-2021 The rusqlite developers
+Copyright (c) 2014 The rusqlite developers
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -5219,35 +5245,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
-
-================================================================================
-libsqlite3-sys 0.30.1
-================================================================================
-
-Copyright (c) 2008-2020 Zetetic LLC
-All rights reserved.
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are met:
-    * Redistributions of source code must retain the above copyright
-      notice, this list of conditions and the following disclaimer.
-    * Redistributions in binary form must reproduce the above copyright
-      notice, this list of conditions and the following disclaimer in the
-      documentation and/or other materials provided with the distribution.
-    * Neither the name of the ZETETIC LLC nor the
-      names of its contributors may be used to endorse or promote products
-      derived from this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY ZETETIC LLC ''AS IS'' AND ANY
-EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL ZETETIC LLC BE LIABLE FOR ANY
-DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
-LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
-ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
-(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
-SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 litrs 1.1.0
@@ -6028,7 +6025,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-quick-xml 0.37.5
+quick-xml 0.41.0
 ================================================================================
 
 The MIT License (MIT)
@@ -7747,7 +7744,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-windows 0.58.0, windows-core 0.58.0, windows-implement 0.58.0, windows-interface 0.58.0, windows-link 0.2.1, windows-result 0.2.0, windows-strings 0.1.0, windows-sys 0.52.0, windows-sys 0.59.0, windows-targets 0.52.6, windows_x86_64_gnullvm 0.52.6
+windows 0.58.0, windows-core 0.58.0, windows-implement 0.58.0, windows-interface 0.58.0, windows-link 0.2.1, windows-result 0.2.0, windows-strings 0.1.0, windows-sys 0.52.0, windows-sys 0.59.0, windows-sys 0.61.2, windows-targets 0.52.6, windows_x86_64_gnullvm 0.52.6
 ================================================================================
 
 Apache License
@@ -7953,7 +7950,7 @@ Apache License
    limitations under the License.
 
 ================================================================================
-windows 0.58.0, windows-core 0.58.0, windows-implement 0.58.0, windows-interface 0.58.0, windows-link 0.2.1, windows-result 0.2.0, windows-strings 0.1.0, windows-sys 0.52.0, windows-sys 0.59.0, windows-targets 0.52.6, windows_x86_64_gnullvm 0.52.6
+windows 0.58.0, windows-core 0.58.0, windows-implement 0.58.0, windows-interface 0.58.0, windows-link 0.2.1, windows-result 0.2.0, windows-strings 0.1.0, windows-sys 0.52.0, windows-sys 0.59.0, windows-sys 0.61.2, windows-targets 0.52.6, windows_x86_64_gnullvm 0.52.6
 ================================================================================
 
 MIT License

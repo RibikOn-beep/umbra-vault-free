@@ -5,16 +5,18 @@
 //! v1 vaults keep opening through `vault_session`; `unlock` picks the path by itself.
 
 use crate::vault_session::{
-    ensure_new_vault_destinations, load_tpm_secret_if_bound, open_with_profiles,
+    ensure_new_vault_destinations, load_tpm_secret_if_bound,
     read_keyfile_hash, unlock_vault as unlock_v1,
 };
+use std::cell::RefCell;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::thread::ScopedJoinHandle;
 use std::time::{Duration, Instant};
 use umbra_crypto::{
-    create_container_v2, file_to_read, hardware_kind_v2, has_vault_size, interrupted_saves, migrate_v1_to_v2, open_container_v2,
+    binding_v2, create_container_v2, file_to_read, hardware_kind_v2, has_vault_size, interrupted_saves, migrate_v1_to_v2, old_format_copies, open_container_v2, open_decoy,
     open_with_recovery, AuthCredentials, CodeReadError, CreateV2Options, CryptoError,
-    HardwareEvent, HardwareSealer, HwError, KdfProfile, RecoveryCode, RecoveryKit, SlotKind,
+    HardwareEvent, HardwareSealer, HwError, KdfProfile, RecoveryCode, RecoveryKit, SealPolicy, SlotKind,
     UnlockCredentials, UnlockedVault, HW_KIND_TPM2, UPDATE_WINDOW_SECONDS,
 };
 use umbra_win::{DictionaryAttackInfo, Tpm2Sealer};
@@ -284,55 +286,147 @@ fn unlock_file(
         )));
     }
     let kf_hash = read_keyfile_hash(keyfile).map_err(UnlockError::Other)?;
-    let kind = hardware_kind_v2(path, kf_hash.as_ref())
+    let binding = binding_v2(path, kf_hash.as_ref())
         .map_err(|e| UnlockError::Other(tf!("Fișierul seifului nu poate fi citit: {e}")))?;
 
-    let Some(kind) = kind else {
+    let Some((kind, cost)) = binding else {
         return unlock_v1(path, password, keyfile, profile, None).map_err(UnlockError::Other);
     };
 
-    let tpm = if kind == HW_KIND_TPM2 {
-        let tpm = open_tpm()?;
-        check_chip(&tpm)?;
-        Some(tpm)
-    } else {
-        None
-    };
     let auth = AuthCredentials {
         password,
         keyfile_hash: kf_hash.as_ref(),
     };
-    let device = tpm.as_ref().map(|t| t as &dyn HardwareSealer);
-    match open_container_v2(path, &auth, device) {
+    let chip = || {
+        let tpm = open_tpm()?;
+        check_chip(&tpm)?;
+        Ok(tpm)
+    };
+    let opened = if kind == HW_KIND_TPM2 {
+        open_with_chip(path, &auth, cost, chip)
+    } else {
+        open_container_v2(path, &auth, None).map_err(|error| match error {
+            CryptoError::DecryptionFailed => UnlockError::WrongPassword { chip_counted: false, consecutive: 0 },
+            other => map_open_error(other, None),
+        })
+    };
+    match opened {
         Ok(vault) => {
             guard.record_success();
+            drop_old_format_copies(&vault);
             Ok(vault)
         }
-        Err(CryptoError::Hardware(HwError::AuthFailed)) | Err(CryptoError::DecryptionFailed) => {
-            if let Ok(decoy) = open_with_profiles(path, password, None, None, profile) {
-                if decoy.slot() == SlotKind::Decoy {
-                    guard.record_success();
-                    return Ok(decoy);
-                }
+        Err(UnlockError::WrongPassword { chip_counted, .. }) => {
+            // With the chip, the alternative password was tried at this cost already.
+            let costs = [(!chip_counted).then_some(cost), cost.other()];
+            if let Some(decoy) = costs.into_iter().flatten().find_map(|c| open_decoy(path, password, c).ok()) {
+                guard.record_success();
+                return Ok(decoy);
             }
             guard.record_wrong();
-            Err(UnlockError::WrongPassword {
-                chip_counted: tpm.is_some(),
-                consecutive: guard.consecutive(),
-            })
+            Err(UnlockError::WrongPassword { chip_counted, consecutive: guard.consecutive() })
         }
-        Err(error) => Err(map_open_error(error, tpm.as_ref())),
+        Err(error) => Err(error),
     }
 }
 
-fn map_open_error(error: CryptoError, tpm: Option<&Tpm2Sealer>) -> UnlockError {
+/// Opens a vault bound to the chip. The alternative password is tried first, alongside the work
+/// the main one needs anyway: it does not use up the chip's tries (UV-10), and it opens also
+/// when the chip is blocked or does not know this computer any more.
+fn open_with_chip<S: HardwareSealer + ChipInfo>(
+    path: &Path,
+    auth: &AuthCredentials<'_>,
+    cost: KdfProfile,
+    chip: impl FnOnce() -> Result<S, UnlockError>,
+) -> Result<UnlockedVault, UnlockError> {
+    std::thread::scope(|scope| {
+        let password = auth.password;
+        let decoy = DecoyTry {
+            running: RefCell::new(Some(scope.spawn(move || open_decoy(path, password, cost).ok()))),
+            found: RefCell::new(None),
+        };
+        let result = chip().and_then(|chip| {
+            let after = AfterDecoy { chip: &chip, decoy: &decoy };
+            open_container_v2(path, auth, Some(&after)).map_err(|error| match error {
+                CryptoError::Hardware(HwError::AuthFailed) | CryptoError::DecryptionFailed => {
+                    UnlockError::WrongPassword { chip_counted: true, consecutive: 0 }
+                }
+                other => map_open_error(other, Some(&chip)),
+            })
+        });
+        decoy.wait();
+        match decoy.found.into_inner() {
+            Some(vault) if result.is_err() => Ok(vault),
+            _ => result,
+        }
+    })
+}
+
+/// The alternative password being tried on another thread, and the vault it opened.
+struct DecoyTry<'scope> {
+    running: RefCell<Option<ScopedJoinHandle<'scope, Option<UnlockedVault>>>>,
+    found: RefCell<Option<UnlockedVault>>,
+}
+
+impl DecoyTry<'_> {
+    /// Waits for the try to end; whether it opened the decoy vault.
+    fn wait(&self) -> bool {
+        if let Some(running) = self.running.borrow_mut().take() {
+            *self.found.borrow_mut() = running.join().ok().flatten();
+        }
+        self.found.borrow().is_some()
+    }
+}
+
+/// The chip, asked about a password only once it is known not to be the alternative one.
+struct AfterDecoy<'a, 'scope> {
+    chip: &'a dyn HardwareSealer,
+    decoy: &'a DecoyTry<'scope>,
+}
+
+impl HardwareSealer for AfterDecoy<'_, '_> {
+    fn kind_id(&self) -> u8 {
+        self.chip.kind_id()
+    }
+    fn seal(&self, auth: &[u8; 32], secret: &[u8; 32], policy: SealPolicy) -> Result<Vec<u8>, HwError> {
+        self.chip.seal(auth, secret, policy)
+    }
+    fn unseal(&self, sealed: &[u8], auth: &[u8; 32]) -> Result<Zeroizing<[u8; 32]>, HwError> {
+        if self.decoy.wait() {
+            return Err(HwError::AuthFailed);
+        }
+        self.chip.unseal(sealed, auth)
+    }
+    fn boot_counter(&self) -> Result<u32, HwError> {
+        self.chip.boot_counter()
+    }
+}
+
+/// What the chip says of its own limit on wrong passwords.
+trait ChipInfo {
+    fn forgives_in(&self) -> Option<u32>;
+}
+
+impl ChipInfo for Tpm2Sealer {
+    fn forgives_in(&self) -> Option<u32> {
+        self.dictionary_attack_info().ok().map(|i| i.recovery_seconds)
+    }
+}
+
+/// The decoy vault, when it is not known at which cost its password was made.
+fn open_any_decoy(path: &Path, password: &[u8], profile: KdfProfile) -> Result<UnlockedVault, CryptoError> {
+    open_decoy(path, password, profile).or_else(|error| match profile.other() {
+        Some(other) => open_decoy(path, password, other),
+        None => Err(error),
+    })
+}
+
+fn map_open_error(error: CryptoError, tpm: Option<&dyn ChipInfo>) -> UnlockError {
     match error {
         CryptoError::Hardware(HwError::BootStateChanged) => UnlockError::BootStateChanged,
         CryptoError::UpdateWindowExpired => UnlockError::UpdateWindowExpired,
         CryptoError::Hardware(HwError::Lockout) => UnlockError::Lockout {
-            forgive_seconds: tpm
-                .and_then(|t| t.dictionary_attack_info().ok())
-                .map(|i| i.recovery_seconds),
+            forgive_seconds: tpm.and_then(ChipInfo::forgives_in),
         },
         CryptoError::Hardware(HwError::ForeignOrDamaged) => UnlockError::ForeignOrDamaged,
         CryptoError::Hardware(HwError::Unavailable(detail)) => UnlockError::TpmUnavailable(detail),
@@ -344,9 +438,36 @@ fn map_open_error(error: CryptoError, tpm: Option<&Tpm2Sealer>) -> UnlockError {
     }
 }
 
-/// The message to show once after opening, from what opening did to the hardware binding.
-/// The flag is true for an error.
+/// Deletes the copy made before the vault moved to the new positions, once the new file opened
+/// again on its own. One that cannot be deleted now is tried at the next opening.
+fn drop_old_format_copies(vault: &UnlockedVault) {
+    if vault.is_v2() && vault.format_renewed().is_none() && !vault.has_old_positions() {
+        let _ = overwrite_all(&old_format_copies(vault.path()));
+    }
+}
+
+/// The message to show once after opening, from what opening did to the hardware binding and to
+/// the format. The flag is true for an error.
 pub fn hardware_notice(vault: &UnlockedVault) -> Option<(String, bool)> {
+    let format = vault.format_renewed().map(|renewed| match renewed {
+        Ok(()) => (
+            t!("Umbra a trecut seiful la un format mai sigur; parola și codurile de recuperare sunt aceleași. Copiile de rezervă făcute până acum au rămas în formatul vechi: dacă a putut ajunge altcineva la ele, schimbă parola principală și șterge-le.").to_string(),
+            false,
+        ),
+        Err(detail) => (
+            tf!("Seiful e deschis, dar trecerea lui la formatul mai sigur nu a reușit ({detail}). Fișierul nu s-a schimbat; Umbra reîncearcă la următoarea deblocare."),
+            true,
+        ),
+    });
+    match (binding_notice(vault), format) {
+        // One failure, told once.
+        (Some((_, true)), Some(failed @ (_, true))) => Some(failed),
+        (Some((binding, bad)), Some((format, _))) => Some((format!("{binding} {format}"), bad)),
+        (binding, format) => binding.or(format),
+    }
+}
+
+fn binding_notice(vault: &UnlockedVault) -> Option<(String, bool)> {
     match vault.hardware_event()? {
         HardwareEvent::ResealedAfterUpdate => Some((
             t!("Starea de pornire s-a schimbat după actualizare. Seiful s-a deschis prin pregătirea pentru actualizare și a fost legat de noua stare; pregătirea s-a încheiat.").into(),
@@ -541,11 +662,15 @@ pub fn delete_v1_leftovers(vault: &UnlockedVault) -> Result<usize, String> {
     if !vault.is_v2() {
         return Err(t!("Seiful deschis nu este v2.").into());
     }
-    let leftovers = v1_leftovers(vault.path());
-    for path in &leftovers {
+    overwrite_all(&v1_leftovers(vault.path()))
+}
+
+/// Overwrites and deletes these files; their number.
+fn overwrite_all(paths: &[PathBuf]) -> Result<usize, String> {
+    for path in paths {
         overwrite_and_remove(path).map_err(|e| format!("{}: {e}", path.display()))?;
     }
-    Ok(leftovers.len())
+    Ok(paths.len())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -668,6 +793,10 @@ pub fn finish_recovery(
 
 /// New code set for an open vault (a lost code, an unconfirmed set, or any suspicion).
 pub fn new_code_set(vault: &mut UnlockedVault) -> Result<RecoveryKit, String> {
+    if vault.slot() == SlotKind::Decoy {
+        // It has none, and does not say so.
+        return Err(t!("Setul nou de coduri nu a putut fi făcut. Nimic nu s-a schimbat.").into());
+    }
     vault
         .regenerate_recovery()
         .map_err(|e| tf!("Setul nou de coduri nu a putut fi scris: {e}"))
@@ -707,9 +836,18 @@ pub fn prepare_for_update(
 // Changing the master password
 // ---------------------------------------------------------------------------------------------
 
-/// Whether "Schimbă parola principală" applies to this vault (the main v2 vault).
+/// Whether "Schimbă parola principală" is shown for this vault: a v2 one, or the decoy, which
+/// shows the same screens (UV-03).
 pub fn can_change_password(vault: &UnlockedVault) -> bool {
-    vault.is_v2() && vault.slot() != SlotKind::Decoy
+    vault.is_v2() || vault.slot() == SlotKind::Decoy
+}
+
+/// How the vault is presented: the decoy as a vault of the new format, without the chip.
+pub fn shown_kind(vault: &UnlockedVault, keyfile: Option<&Path>) -> Option<VaultKind> {
+    match vault.slot() {
+        SlotKind::Decoy => Some(VaultKind::V2NoHardware),
+        SlotKind::Hidden => vault_kind(vault.path(), keyfile).ok(),
+    }
 }
 
 /// "Schimbă parola principală": the current password (checked as at opening; the chip counts
@@ -738,6 +876,11 @@ fn change_access(
     }
     if new.is_empty() {
         return Err(t!("Parola nouă nu poate fi goală.").into());
+    }
+    if vault.slot() == SlotKind::Decoy {
+        // Its password is fixed when it is made. What is said does not tell which vault it is.
+        confirm_password(vault, current, None, profile, guard)?;
+        return Err(t!("Schimbarea nu a reușit. Nimic nu s-a schimbat.").into());
     }
     guard.check().map_err(|e| e.message())?;
     let kf_hash = read_keyfile_hash(keyfile)?;
@@ -768,15 +911,13 @@ fn change_access(
                 .message()
                 .replace(t!("Parola principală sau fișierul-cheie nu sunt corecte."), t!("Parola curentă (sau fișierul-cheie) nu e corectă. Nimic nu s-a schimbat."))
             }
-            other => map_open_error(other, tpm.as_ref()).message(),
+            other => map_open_error(other, tpm.as_ref().map(|t| t as &dyn ChipInfo)).message(),
         });
     }
     // The main slot is tried first at opening: a new password equal to the alternative one
     // would leave the decoy vault unreachable.
-    if let Ok(other) = open_with_profiles(vault.path(), new, None, None, profile) {
-        if other.slot() == SlotKind::Decoy {
-            return Err(t!("Parola nouă trebuie să fie diferită de parola alternativă. Nimic nu s-a schimbat.").into());
-        }
+    if open_any_decoy(vault.path(), new, profile).is_ok() {
+        return Err(t!("Parola nouă trebuie să fie diferită de parola alternativă. Nimic nu s-a schimbat.").into());
     }
     let new = AuthCredentials {
         password: new,
@@ -796,7 +937,7 @@ fn change_access(
             .message()
             .replace(t!("Parola principală sau fișierul-cheie nu sunt corecte."), t!("Parola curentă (sau fișierul-cheie) nu e corectă. Nimic nu s-a schimbat.")))
         }
-        Err(other) => Err(map_open_error(other, tpm.as_ref()).message()),
+        Err(other) => Err(map_open_error(other, tpm.as_ref().map(|t| t as &dyn ChipInfo)).message()),
     }
 }
 
@@ -848,12 +989,12 @@ pub fn confirm_password(
             Err(CryptoError::Hardware(HwError::AuthFailed)) | Err(CryptoError::DecryptionFailed) => {
                 Err(wrong(guard, tpm.is_some()))
             }
-            Err(other) => Err(map_open_error(other, tpm.as_ref()).message()),
+            Err(other) => Err(map_open_error(other, tpm.as_ref().map(|t| t as &dyn ChipInfo)).message()),
         };
     }
 
     let second = if vault.slot() == SlotKind::Decoy {
-        open_with_profiles(vault.path(), password, None, None, profile).map_err(|e| e.to_string())
+        open_any_decoy(vault.path(), password, profile).map_err(|e| e.to_string())
     } else {
         unlock_v1(vault.path(), password, keyfile, profile, None)
     };
@@ -869,6 +1010,7 @@ pub fn confirm_password(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use umbra_crypto::open_container;
 
     #[test]
     fn own_limit_pauses_after_three_wrong_passwords_and_doubles() {
@@ -962,6 +1104,55 @@ mod tests {
         assert!(update_window_status(&vault).is_some());
         assert!(chip_counter().is_some());
         drop(vault);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A vault from Umbra 1.0.1 on the real chip: moved at the first opening, told once, and the
+    /// copy made before goes when the new file has opened again.
+    #[test]
+    fn an_old_tpm_vault_moves_to_the_safer_format_and_says_so() {
+        if !umbra_win::is_tpm2_available() {
+            eprintln!("omis: TPM 2.0 indisponibil");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!(
+            "umbra_v2_app_renew_{}",
+            hex::encode(umbra_crypto::random_array::<6>().unwrap())
+        ));
+        let path = dir.join("vault.dat");
+        let open = || unlock(&path, b"parola tpm", None, KdfProfile::TestOnly, &mut AttemptGuard::default()).unwrap();
+        umbra_crypto::write_old_positions(true);
+        create_vault_v2(CreateV2Params {
+            path: &path,
+            total_blocks: 512,
+            password: b"parola tpm",
+            keyfile: None,
+            decoy_password: Some(b"momeala"),
+            use_tpm: true,
+            profile: KdfProfile::TestOnly,
+        })
+        .unwrap();
+        umbra_crypto::write_old_positions(false);
+
+        let (text, bad) = hardware_notice(&open()).unwrap();
+        assert!(!bad && text.contains("format mai sigur"), "{text}");
+        let copies = old_format_copies(&path);
+        assert_eq!(copies.len(), 1);
+        // The decoy does not tell of the other vault.
+        let decoy = open_container(&path, &UnlockCredentials {
+            password: b"momeala",
+            keyfile_hash: None,
+            tpm_secret: None,
+            profile: KdfProfile::TestOnly,
+        })
+        .unwrap();
+        assert!(hardware_notice(&decoy).is_none());
+        drop_old_format_copies(&decoy);
+        assert!(copies[0].exists());
+        drop(decoy);
+
+        assert!(hardware_notice(&open()).is_none());
+        assert!(!copies[0].exists());
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1090,6 +1281,154 @@ mod tests {
         assert_eq!(delete_v1_leftovers(&vault).unwrap(), 1);
         assert!(!backup.exists());
         drop(vault);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A chip in memory that counts what it is asked, and may be blocked.
+    #[derive(Default)]
+    struct CountingChip {
+        asked: std::cell::Cell<u32>,
+        wrong: std::cell::Cell<u32>,
+    }
+
+    impl HardwareSealer for &CountingChip {
+        fn kind_id(&self) -> u8 {
+            HW_KIND_TPM2
+        }
+        fn seal(&self, auth: &[u8; 32], secret: &[u8; 32], _: SealPolicy) -> Result<Vec<u8>, HwError> {
+            Ok([auth.as_slice(), secret].concat())
+        }
+        fn unseal(&self, sealed: &[u8], auth: &[u8; 32]) -> Result<Zeroizing<[u8; 32]>, HwError> {
+            self.asked.set(self.asked.get() + 1);
+            if sealed[..32] != auth[..] {
+                self.wrong.set(self.wrong.get() + 1);
+                return Err(HwError::AuthFailed);
+            }
+            Ok(Zeroizing::new(sealed[32..64].try_into().unwrap()))
+        }
+        fn boot_counter(&self) -> Result<u32, HwError> {
+            Ok(1)
+        }
+    }
+
+    impl ChipInfo for &CountingChip {
+        fn forgives_in(&self) -> Option<u32> {
+            None
+        }
+    }
+
+    /// UV-10: the alternative password never reaches the chip, and opens also when it is blocked.
+    #[test]
+    fn the_alternative_password_does_not_use_up_the_chip() {
+        let dir = std::env::temp_dir().join(format!("umbra_v2_decoy_{}", hex::encode(umbra_crypto::random_array::<6>().unwrap())));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("vault.dat");
+        let chip = CountingChip::default();
+        create_container_v2(CreateV2Options {
+            path: &path,
+            total_blocks: 512,
+            auth: AuthCredentials { password: b"principala", keyfile_hash: None },
+            profile: KdfProfile::TestOnly,
+            hardware: Some(&&chip),
+            decoy_creds: Some(UnlockCredentials { password: b"momeala", keyfile_hash: None, tpm_secret: None, profile: KdfProfile::TestOnly }),
+        })
+        .unwrap();
+        // Making the vault checks it once.
+        chip.asked.set(0);
+        let open = |password: &[u8], state: Result<(), UnlockError>| {
+            let auth = AuthCredentials { password, keyfile_hash: None };
+            open_with_chip(&path, &auth, KdfProfile::TestOnly, || state.map(|()| &chip))
+        };
+        let blocked = || Err(UnlockError::Lockout { forgive_seconds: None });
+        for _ in 0..10 {
+            assert_eq!(open(b"momeala", Ok(())).unwrap().slot(), SlotKind::Decoy);
+        }
+        assert_eq!(open(b"momeala", blocked()).unwrap().slot(), SlotKind::Decoy);
+        assert_eq!(chip.asked.get(), 0, "the chip was asked about the alternative password");
+        assert_eq!(open(b"principala", Ok(())).unwrap().slot(), SlotKind::Hidden);
+        assert_eq!((chip.asked.get(), chip.wrong.get()), (1, 0));
+        assert!(matches!(open(b"gresita", Ok(())), Err(UnlockError::WrongPassword { chip_counted: true, .. })));
+        assert_eq!((chip.asked.get(), chip.wrong.get()), (2, 1));
+        assert_eq!(open(b"principala", blocked()).err(), Some(UnlockError::Lockout { forgive_seconds: None }));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// UV-03: what the decoy shows is what a vault without the chip shows, and what it offers
+    /// either works or fails without telling which vault it is.
+    #[test]
+    fn the_decoy_looks_like_a_vault_without_the_chip() {
+        let dir = std::env::temp_dir().join(format!("umbra_v2_looks_{}", hex::encode(umbra_crypto::random_array::<6>().unwrap())));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("vault.dat");
+        let params = |decoy: bool| CreateV2Params {
+            path: &path,
+            total_blocks: 512,
+            password: b"principala",
+            keyfile: None,
+            decoy_password: decoy.then_some(b"momeala".as_slice()),
+            use_tpm: false,
+            profile: KdfProfile::TestOnly,
+        };
+        create_vault_v2(params(true)).unwrap();
+        let mut guard = AttemptGuard::default();
+        let mut open = |password: &[u8]| unlock(&path, password, None, KdfProfile::TestOnly, &mut guard).unwrap();
+        let shown = |vault: &UnlockedVault| {
+            (
+                shown_kind(vault, None),
+                can_change_password(vault),
+                crate::vault_backup::supported(vault),
+                hardware_notice(vault),
+                old_format_notice(vault),
+                update_window_status(vault),
+            )
+        };
+        let entry = |id: &str| umbra_crypto::VaultEntrySecret {
+            id: id.into(),
+            title: id.into(),
+            username: String::new(),
+            password: umbra_crypto::SecretString::new(id),
+            url: String::new(),
+            category: "General".into(),
+            notes: Default::default(),
+            totp: None,
+            custom_fields: Vec::new(),
+            created_at: 1,
+            updated_at: 1,
+            password_history: Vec::new(),
+            kind: Default::default(),
+        };
+        let mut main = open(b"principala");
+        main.upsert_entry(entry("vechi")).unwrap();
+        let of_main = shown(&main);
+        drop(main);
+        let mut decoy = open(b"momeala");
+        assert_eq!(shown(&decoy), of_main);
+
+        // Its copies work, and going back to one leaves the main vault as it is.
+        decoy.upsert_entry(entry("unu")).unwrap();
+        let made = crate::vault_backup::make(&decoy, crate::vault_backup::CopyKind::Manual, 10).unwrap();
+        assert!(made.unreadable.is_none(), "{:?}", made.unreadable);
+        decoy.upsert_entry(entry("doi")).unwrap();
+        drop(decoy);
+        let mut main = open(b"principala");
+        main.upsert_entry(entry("nou")).unwrap();
+        drop(main);
+        let mut decoy = open(b"momeala");
+        assert_eq!(crate::vault_backup::restore(&mut decoy, &made.path).unwrap().0, 1);
+        drop(decoy);
+        assert_eq!(open(b"momeala").entries().len(), 1);
+        let main = open(b"principala");
+        assert_eq!(main.read_entry("nou").unwrap().id, "nou");
+        drop(main);
+
+        // Refused in words that do not name the decoy; a wrong password is told as always.
+        let mut decoy = open(b"momeala");
+        let mut guard = AttemptGuard::default();
+        let mut change = |now: &[u8]| change_password(&mut decoy, now, b"alta", None, KdfProfile::TestOnly, &mut guard).unwrap_err();
+        assert!(change(b"nu e").contains("nu sunt corecte"));
+        assert_eq!(change(b"momeala"), "Schimbarea nu a reușit. Nimic nu s-a schimbat.");
+        assert!(!new_code_set(&mut decoy).err().unwrap().contains("not"));
+        drop(decoy);
         fs::remove_dir_all(dir).unwrap();
     }
 }

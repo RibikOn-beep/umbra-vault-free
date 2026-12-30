@@ -29,7 +29,7 @@ Manager de parole pentru Windows. Toate conturile și notele tale secrete sunt p
 
 Fișierul de instalare nu este semnat digital. Din acest motiv, Windows poate afișa un avertisment la deschidere.
 
-Umbra poate fi instalată în folderul ales de tine, fără să fie nevoie de drepturi de administrator. Seiful și datele tale sunt păstrate în folderul `Date`, creat automat lângă aplicație. Înainte de a muta sau șterge Umbra, asigură-te că ai salvat o copie a acestui folder, pentru a nu pierde datele.
+Umbra poate fi instalată în folderul ales de tine, fără să fie nevoie de drepturi de administrator. Seiful și datele tale sunt păstrate în folderul `Date`, creat automat lângă aplicație. Dacă ai instalat Umbra din Microsoft Store, le găsești în `Documente\Umbra Vault`. Locul exact este afișat în aplicație, în Setări. Înainte de a muta sau șterge Umbra, asigură-te că ai salvat o copie a acestui folder, pentru a nu pierde datele.
 
 ## Cum îți protejează Umbra datele
 
@@ -64,7 +64,7 @@ Fișierele executabile rezultate sunt `umbra.exe` și `umbra-importer.exe`, gene
 
 ## Umbra Vault Pro
 
-Umbra Vault Pro este o versiune separată, dezvoltată pe baza propriului cod sursă, care oferă funcționalități suplimentare: coduri 2FA, extensii pentru browser, fișiere atașate și mai multe tipuri de elemente. Pro poate deschide același seif folosit de versiunea Free. Lista completă a funcționalităților este disponibilă în Umbra, în secțiunea Info.
+Umbra Vault Pro este o versiune separată, dezvoltată pe baza propriului cod sursă, care oferă funcționalități suplimentare: coduri 2FA, extensii pentru browser, fișiere atașate și mai multe tipuri de elemente. Pro poate deschide același seif folosit de versiunea Free, dacă ambele au versiunea 1.1.0 sau mai nouă. Lista completă a funcționalităților este disponibilă în Umbra, în secțiunea Info.
 
 ## Licență
 

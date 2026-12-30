@@ -3,6 +3,7 @@ name = "umbra-lang"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
 
 [dependencies]
 umbra-lang-macro = { path = "../umbra-lang-macro" }

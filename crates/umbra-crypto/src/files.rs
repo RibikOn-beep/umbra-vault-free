@@ -53,6 +53,22 @@ pub fn move_path(from: &Path, to: &Path, replace: bool) -> io::Result<()> {
     }
 }
 
+/// Writes a file whole: beside its place first, then over the old one, so a full disk or a
+/// stop halfway leaves the old one as it was.
+pub fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    use std::io::Write;
+    let mut beside = path.as_os_str().to_owned();
+    beside.push(".nou");
+    let beside = std::path::PathBuf::from(beside);
+    let written = std::fs::File::create(&beside)
+        .and_then(|mut file| file.write_all(bytes).and_then(|()| file.sync_all()))
+        .and_then(|()| move_path(&beside, path, true));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&beside);
+    }
+    written
+}
+
 #[cfg(not(windows))]
 pub fn move_path(from: &Path, to: &Path, replace: bool) -> io::Result<()> {
     if !replace && to.exists() {
@@ -64,6 +80,25 @@ pub fn move_path(from: &Path, to: &Path, replace: bool) -> io::Result<()> {
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+
+    /// UV-13: a write that fails leaves the old file whole, and nothing beside it.
+    #[test]
+    fn a_file_is_replaced_whole_or_not_at_all() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("umbra_replace_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("setari.json");
+        replace_file(&path, b"unu").unwrap();
+        replace_file(&path, b"doi").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"doi");
+        // Another program holds it: it cannot be replaced.
+        let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(&path).unwrap();
+        assert!(replace_file(&path, b"trei").is_err());
+        drop(held);
+        assert_eq!(std::fs::read(&path).unwrap(), b"doi");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn long_paths_get_the_long_form_and_short_ones_stay() {

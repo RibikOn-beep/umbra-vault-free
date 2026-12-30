@@ -398,8 +398,6 @@ impl UmbraGuiApp {
                         note(ui, t!("Seiful e în formatul vechi (v1). Parola se poate schimba după migrarea la formatul nou, din „Cip și recuperare”."));
                         ui.add_space(10.0);
                         go_chip = big_button(ui, t!("Mergi la Cip și recuperare"), false).clicked();
-                    } else {
-                        note(ui, t!("Parola acestui seif nu se schimbă de aici."));
                     }
                     return;
                 }
@@ -512,20 +510,11 @@ impl UmbraGuiApp {
         let Some(vault) = self.vault.as_ref() else {
             return;
         };
-        // The decoy vault shows nothing about the main vault's protection.
-        if vault.slot() != SlotKind::Hidden {
-            screen(ui, "chip", 760.0, |ui| {
-                card_frame().show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    note(ui, t!("Nimic de arătat aici pentru acest seif."));
-                });
-            });
-            return;
-        }
-        let is_v2 = vault.is_v2();
+        // The decoy looks like a vault without the chip, and shows nothing of the main one.
+        let is_v2 = vault.is_v2() || vault.slot() == SlotKind::Decoy;
         let opened_by_password = vault.opened_by() == umbra_crypto::OpenedBy::Password;
         let window_status = vault_v2::update_window_status(vault);
-        let leftovers = if is_v2 { vault_v2::v1_leftovers(vault.path()) } else { Vec::new() };
+        let leftovers = if vault.is_v2() { vault_v2::v1_leftovers(vault.path()) } else { Vec::new() };
         let kind = self.vault_kind;
         let tpm_bound = kind == Some(VaultKind::V2Tpm);
 

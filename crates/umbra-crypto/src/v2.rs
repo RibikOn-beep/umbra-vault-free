@@ -16,8 +16,16 @@
 //! - hardware record (KDF profile, hardware kind, sealed object): block at a position derived
 //!   from salt_A, masked with a keystream derived from salt_A. It holds nothing derived from the
 //!   password, so it gives no offline password oracle.
-//! - slot A: block at a position derived from P; slot R: block at a position derived from R.
+//! - slot A: block at a position derived from salt_A; slot R: block at a position derived from R.
 //! - the index (encrypted with the VMK) records the three positions so data never overwrites them.
+//!
+//! Up to Umbra 1.0.1 the position of slot A came from P. Slot A never changes between two key
+//! changes, so whoever had several copies of the file could tell, without the chip, which
+//! passwords point at a block that changes and are therefore wrong. The version in the hardware
+//! record says which rule a file follows. A chip-bound vault under the old rule is moved to the
+//! new one when it opens with its password, and any vault when its password changes: the whole
+//! region of the vault is then written again, so the move itself shows nothing either. Without a
+//! chip the password can be tried on the file anyway, so there the rule can wait.
 //!
 //! All KDF steps use BLAKE3 `derive_key` with distinct context strings (the role HKDF has in
 //! the design document).
@@ -48,7 +56,7 @@ use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
@@ -62,6 +70,9 @@ const COMMITMENTS: Range<usize> = 96..192;
 const POSITION_CANDIDATES: u32 = 64;
 
 const FORMAT_VERSION: u8 = 2;
+/// Versions of the hardware record: where slot A is.
+const POSITION_FROM_PASSWORD: u8 = 2;
+const POSITION_FROM_SALT: u8 = 3;
 const SLOT_KIND_AUTH: u8 = 1;
 const SLOT_KIND_RECOVERY: u8 = 2;
 const HW_TAG_LEN: usize = 16;
@@ -72,8 +83,12 @@ pub const UPDATE_WINDOW_SECONDS: u64 = 7 * 24 * 3600;
 const MAX_CLOCK_SKEW_SECONDS: u64 = 24 * 3600;
 const WINDOW_MARKER: u8 = 1;
 
+/// Names tried for the copy made before the move to the new positions.
+const OLD_FORMAT_COPIES: u32 = 9;
+
 const POS_HW: &str = "umbra-vault-v2-position-hardware-record";
-const POS_AUTH: &str = "umbra-vault-v2-position-auth-slot";
+const POS_AUTH_OLD: &str = "umbra-vault-v2-position-auth-slot";
+const POS_AUTH: &str = "umbra-vault-v3-position-auth-slot";
 const POS_RECOVERY: &str = "umbra-vault-v2-position-recovery-slot";
 
 /// Daily credentials of a v2 vault. The hardware secret is obtained from the device.
@@ -222,6 +237,7 @@ fn pick_position(
 // ---------------------------------------------------------------------------------------------
 
 struct HwRecord {
+    version: u8,
     profile: KdfProfile,
     hw_kind: u8,
     /// Sealed with `SealPolicy::BootStateAndAuth`.
@@ -234,6 +250,36 @@ struct WindowRecord {
     started_at: u64,
     boot_counter: u32,
     sealed: Vec<u8>,
+}
+
+impl HwRecord {
+    fn auth_position<'k>(&self, salt: &'k [u8; 32], p: &'k [u8; 64]) -> (&'static str, &'k [u8]) {
+        auth_position(self.version, salt, p)
+    }
+}
+
+/// What the position of slot A is derived from.
+fn auth_position<'k>(version: u8, salt: &'k [u8; 32], p: &'k [u8; 64]) -> (&'static str, &'k [u8]) {
+    if version == POSITION_FROM_PASSWORD { (POS_AUTH_OLD, p) } else { (POS_AUTH, salt) }
+}
+
+#[cfg(feature = "test-kdf")]
+thread_local! {
+    static WRITE_OLD_POSITIONS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// For tests: from now on this thread writes, and leaves, slot A where Umbra 1.0.1 did.
+#[cfg(feature = "test-kdf")]
+pub fn write_old_positions(on: bool) {
+    WRITE_OLD_POSITIONS.set(on);
+}
+
+fn version_to_write() -> u8 {
+    #[cfg(feature = "test-kdf")]
+    if WRITE_OLD_POSITIONS.get() {
+        return POSITION_FROM_PASSWORD;
+    }
+    POSITION_FROM_SALT
 }
 
 impl WindowRecord {
@@ -273,7 +319,7 @@ fn encode_hw_block(
     record: &HwRecord,
 ) -> Result<[u8; BLOCK_SIZE], CryptoError> {
     let too_large = || CryptoError::InvalidFormat("sealed object too large".into());
-    let mut body = vec![FORMAT_VERSION, profile_id(record.profile), record.hw_kind];
+    let mut body = vec![record.version, profile_id(record.profile), record.hw_kind];
     let sealed_len = u16::try_from(record.sealed.len()).map_err(|_| too_large())?;
     body.extend_from_slice(&sealed_len.to_le_bytes());
     body.extend_from_slice(&record.sealed);
@@ -318,7 +364,7 @@ fn decode_hw_block(salt: &[u8; 32], pos: u32, block: &[u8; BLOCK_SIZE]) -> Optio
     {
         return None;
     }
-    if body[0] != FORMAT_VERSION {
+    if !matches!(body[0], POSITION_FROM_PASSWORD | POSITION_FROM_SALT) {
         return None;
     }
     let profile = profile_from_id(body[1])?;
@@ -345,6 +391,7 @@ fn decode_hw_block(salt: &[u8; 32], pos: u32, block: &[u8; BLOCK_SIZE]) -> Optio
         Some(_) => return None,
     };
     Some(HwRecord {
+        version: body[0],
         profile,
         hw_kind: body[2],
         sealed: body[5..5 + sealed_len].to_vec(),
@@ -377,8 +424,7 @@ fn read_block(file: &mut File, pos: u32) -> Result<[u8; BLOCK_SIZE], CryptoError
 fn open_slot(
     file: &mut File,
     kek: &[u8; 64],
-    position_context: &str,
-    position_key: &[u8],
+    (position_context, position_key): (&str, &[u8]),
     range: (u32, u32),
     kind: u8,
 ) -> Result<Option<Zeroizing<[u8; 64]>>, CryptoError> {
@@ -521,18 +567,21 @@ fn build_auth_from(
     };
     let window_started = window.as_ref().map(|w| w.started_at);
 
+    let version = version_to_write();
     let hw_pos = pick_position(POS_HW, &salt, range, used)?;
     let hw_block = encode_hw_block(
         &salt,
         hw_pos,
         &HwRecord {
+            version,
             profile,
             hw_kind,
             sealed,
             window,
         },
     )?;
-    let auth_pos = pick_position(POS_AUTH, &p[..], range, used)?;
+    let (context, key) = auth_position(version, &salt, &p);
+    let auth_pos = pick_position(context, key, range, used)?;
     let slot_a = seal_slot(&kek_auth(&p, &s), auth_pos, SLOT_KIND_AUTH, vmk)?;
 
     Ok(AuthParts {
@@ -656,8 +705,7 @@ fn verify_file(path: &Path, expect: &Expectation<'_>) -> Result<(), CryptoError>
         let vmk = open_slot(
             &mut file,
             &kek_auth(&parts.p, &s),
-            POS_AUTH,
-            &parts.p[..],
+            record.auth_position(&parts.salt, &parts.p),
             range,
             SLOT_KIND_AUTH,
         )?
@@ -670,8 +718,7 @@ fn verify_file(path: &Path, expect: &Expectation<'_>) -> Result<(), CryptoError>
         let vmk = open_slot(
             &mut file,
             &kek_recovery(r),
-            POS_RECOVERY,
-            &r[..],
+            (POS_RECOVERY, &r[..]),
             range,
             SLOT_KIND_RECOVERY,
         )?
@@ -834,14 +881,15 @@ fn finish_open(
     path: &Path,
     file: &mut File,
     total_blocks: u32,
+    slot: SlotKind,
     vmk: Zeroizing<[u8; 64]>,
     opened_by: OpenedBy,
     lock: VaultLock,
 ) -> Result<UnlockedVault, CryptoError> {
-    let range = slot_range(SlotKind::Hidden, total_blocks);
+    let range = slot_range(slot, total_blocks);
     let anchor_block = derive_slot_anchor(&vmk, range.0, range.1);
     let (index, index_chain) = read_index_chain(file, &vmk, anchor_block, range.0, range.1)?;
-    if index.key_layout.is_none() {
+    if slot == SlotKind::Hidden && index.key_layout.is_none() {
         return Err(CryptoError::InvalidFormat(
             "v2 index without key layout".into(),
         ));
@@ -855,7 +903,7 @@ fn finish_open(
         recovered: false,
         path: path.to_path_buf(),
         total_blocks,
-        slot: SlotKind::Hidden,
+        slot,
         vault_identifier,
         anchor_block,
         index_chain,
@@ -863,6 +911,9 @@ fn finish_open(
         opened_by,
         update_window_started: None,
         hardware_event: None,
+        // The recovery codes do not tell where slot A is.
+        old_positions: opened_by == OpenedBy::Recovery,
+        format_renewed: None,
         index,
     })
 }
@@ -879,6 +930,10 @@ fn finish_open(
 /// closed when it was used, when the machine restarted since it was made, or after 7 days: a new
 /// hardware secret is sealed on the current boot state before the vault is returned.
 /// `UnlockedVault::hardware_event` says what was done.
+///
+/// A chip-bound vault whose slot A is still at a position that depends on the password is moved
+/// to the new positions in the same way, after a copy of the file is put beside it
+/// ([`old_format_copies`]). `UnlockedVault::format_renewed` says whether it was.
 pub fn open_container_v2(
     path: &Path,
     auth: &AuthCredentials<'_>,
@@ -921,40 +976,68 @@ pub fn open_container_v2_at(
     let vmk = open_slot(
         &mut file,
         &kek_auth(&p, &s),
-        POS_AUTH,
-        &p[..],
+        record.auth_position(&salt, &p),
         range,
         SLOT_KIND_AUTH,
     )?
     .ok_or(CryptoError::DecryptionFailed)?;
-    let mut vault = finish_open(path, &mut file, total_blocks, vmk, OpenedBy::Password, lock)?;
+    let mut vault = finish_open(path, &mut file, total_blocks, SlotKind::Hidden, vmk, OpenedBy::Password, lock)?;
     drop(file);
 
-    if let (Some(window), Some(device)) = (&record.window, hardware) {
+    vault.old_positions = record.version == POSITION_FROM_PASSWORD;
+    let Some(device) = hardware.filter(|_| record.hw_kind != HW_KIND_NONE) else {
+        return Ok(vault);
+    };
+    let started_at = record.window.as_ref().map(|w| w.started_at);
+    vault.update_window_started = started_at;
+    let closing = record.window.as_ref().is_some_and(|window| {
         let restarted = device
             .boot_counter()
             .map(|counter| counter != window.boot_counter)
             .unwrap_or(false);
-        if via_window || restarted || !window.is_open(now) {
-            let derived = DerivedAuth {
-                salt,
-                p,
-                profile: record.profile,
-                keyfile_hash: auth.keyfile_hash,
-            };
-            vault.hardware_event = Some(match vault.rotate_hardware(derived, device, None) {
+        via_window || restarted || !window.is_open(now)
+    });
+    let renewing = vault.old_positions && version_to_write() == POSITION_FROM_SALT;
+    if closing || renewing {
+        let derived = DerivedAuth {
+            salt,
+            p,
+            profile: record.profile,
+            keyfile_hash: auth.keyfile_hash,
+        };
+        // An update window that stays open keeps its start.
+        let window_at = started_at.filter(|_| !closing);
+        let result = if renewing {
+            vault.renew_positions(derived, device, window_at)
+        } else {
+            vault.rotate_hardware(derived, device, window_at)
+        }
+        .map_err(|error| error.to_string());
+        if closing {
+            vault.hardware_event = Some(match &result {
                 Ok(()) if via_window => HardwareEvent::ResealedAfterUpdate,
                 Ok(()) => HardwareEvent::UpdateWindowClosed,
-                Err(error) => {
-                    vault.update_window_started = Some(window.started_at);
-                    HardwareEvent::MaintenanceFailed(error.to_string())
-                }
+                Err(error) => HardwareEvent::MaintenanceFailed(error.clone()),
             });
-        } else {
-            vault.update_window_started = Some(window.started_at);
+        }
+        if renewing {
+            vault.format_renewed = Some(result);
         }
     }
     Ok(vault)
+}
+
+/// The name of the `n`-th copy of the file made before its move to the new positions.
+fn old_format_copy(path: &Path, n: u32) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(if n == 1 { ".format-vechi".to_string() } else { format!(".format-vechi-{n}") });
+    path.with_file_name(name)
+}
+
+/// The copies of the vault file at `path` made before its move to the new positions. They are
+/// whole vaults in the old format, to be deleted once the new file has opened again.
+pub fn old_format_copies(path: &Path) -> Vec<PathBuf> {
+    (1..=OLD_FORMAT_COPIES).map(|n| old_format_copy(path, n)).filter(|p| p.exists()).collect()
 }
 
 /// Tells, without running Argon2, whether `path` holds a v2 main vault for this keyfile and how
@@ -965,12 +1048,20 @@ pub fn hardware_kind_v2(
     path: &Path,
     keyfile_hash: Option<&[u8; 32]>,
 ) -> Result<Option<u8>, CryptoError> {
+    Ok(binding_v2(path, keyfile_hash)?.map(|(kind, _)| kind))
+}
+
+/// As [`hardware_kind_v2`], with the cost of the vault's password.
+pub fn binding_v2(
+    path: &Path,
+    keyfile_hash: Option<&[u8; 32]>,
+) -> Result<Option<(u8, KdfProfile)>, CryptoError> {
     let mut file = File::open(path)?;
     let total_blocks = container_geometry(&file)?;
     let range = slot_range(SlotKind::Hidden, total_blocks);
     let block0 = read_block(&mut file, 0)?;
     let salt = unmask_salt(&block0, keyfile_hash);
-    Ok(find_hw_record(&mut file, &salt, range)?.map(|record| record.hw_kind))
+    Ok(find_hw_record(&mut file, &salt, range)?.map(|record| (record.hw_kind, record.profile)))
 }
 
 /// Opens a v2 container with two (or three) recovery codes, without password or hardware.
@@ -1028,13 +1119,12 @@ pub fn open_with_recovery(
     let vmk = open_slot(
         &mut file,
         &kek_recovery(&r),
-        POS_RECOVERY,
-        &r[..],
+        (POS_RECOVERY, &r[..]),
         range,
         SLOT_KIND_RECOVERY,
     )?
     .ok_or(CryptoError::DecryptionFailed)?;
-    finish_open(path, &mut file, total_blocks, vmk, OpenedBy::Recovery, lock)
+    finish_open(path, &mut file, total_blocks, SlotKind::Hidden, vmk, OpenedBy::Recovery, lock)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1043,8 +1133,9 @@ pub fn open_with_recovery(
 
 impl UnlockedVault {
     /// New password (and/or keyfile, KDF profile), new hardware secret sealed on the current
-    /// device and boot state. Rewrites only the hardware record and slot A, atomically, after
-    /// checking the new file opens. The recovery codes stay valid.
+    /// device and boot state. Rewrites the hardware record and slot A, atomically, after checking
+    /// the new file opens; the first time after the old positions, also every other block of
+    /// the vault but slot R. The recovery codes stay valid.
     pub fn reset_authentication(
         &mut self,
         auth: &AuthCredentials<'_>,
@@ -1097,8 +1188,7 @@ impl UnlockedVault {
         let vmk = open_slot(
             &mut file,
             &kek_auth(&p, &s),
-            POS_AUTH,
-            &p[..],
+            record.auth_position(&salt, &p),
             range,
             SLOT_KIND_AUTH,
         )?
@@ -1193,8 +1283,7 @@ impl UnlockedVault {
         let vmk = open_slot(
             &mut file,
             &kek_auth(&p, &s),
-            POS_AUTH,
-            &p[..],
+            record.auth_position(&salt, &p),
             range,
             SLOT_KIND_AUTH,
         )?
@@ -1229,6 +1318,26 @@ impl UnlockedVault {
             .map(|_| ())
     }
 
+    /// [`Self::rotate_hardware`] for a vault in the old positions, with a copy of the file put
+    /// beside it first. When the move fails, the copy goes and the file is as it was.
+    fn renew_positions(
+        &mut self,
+        derived: DerivedAuth<'_>,
+        hardware: &dyn HardwareSealer,
+        window_at: Option<u64>,
+    ) -> Result<(), CryptoError> {
+        let copy = (1..=OLD_FORMAT_COPIES)
+            .map(|n| old_format_copy(&self.path, n))
+            .find(|p| !p.exists())
+            .ok_or_else(|| CryptoError::InvalidFormat("too many copies in the old format".into()))?;
+        self.copy_to(&copy)?;
+        let result = self.rotate_hardware(derived, hardware, window_at);
+        if result.is_err() {
+            let _ = fs::remove_file(&copy);
+        }
+        result
+    }
+
     /// Puts the backup copy at `copy` in place of this vault's file (Etapa E).
     ///
     /// The copy must be a copy of this same vault: it is written under a temporary name, opened
@@ -1237,17 +1346,28 @@ impl UnlockedVault {
     /// Returns the number of entries in the restored vault. The caller must drop this vault
     /// afterwards: what it holds in memory describes the file from before the restore.
     pub fn restore_from_copy(&mut self, copy: &Path) -> Result<usize, CryptoError> {
-        if !self.is_v2() || self.slot != SlotKind::Hidden {
+        let decoy = self.slot == SlotKind::Decoy;
+        if !self.is_v2() && !decoy {
             return Err(CryptoError::NotAvailable(
-                "restoring a copy needs the main v2 vault".into(),
+                "restoring a copy needs the main v2 vault or the decoy".into(),
             ));
         }
-        let data = fs::read(copy)?;
-        self.read_own_file()?;
-        let vmk = self.masked_root.with_unmasked(|k| Zeroizing::new(*k))?;
+        let mut data = fs::read(copy)?;
+        let now = self.read_own_file()?;
+        if decoy {
+            // Only its own part goes back: the main vault stays as it is.
+            if data.len() != now.len() || data[..32] != now[..32] {
+                return Err(CryptoError::InvalidFormat("not a copy of this vault".into()));
+            }
+            let (start, end) = slot_range(SlotKind::Decoy, self.total_blocks);
+            let part = start as usize * BLOCK_SIZE..end as usize * BLOCK_SIZE;
+            let mut whole = now;
+            whole[part.clone()].copy_from_slice(&data[part]);
+            data = whole;
+        }
         let entries = std::cell::Cell::new(0usize);
         let check = |tmp: &Path| -> Result<(), CryptoError> {
-            entries.set(read_whole_copy(tmp, &vmk)?);
+            entries.set(self.check_copy(tmp)?);
             self.read_own_file().map(|_| ())
         };
         write_full_file_verified(&self.path, &data, Some(&check))?;
@@ -1258,8 +1378,8 @@ impl UnlockedVault {
     /// Opens the copy at `copy` with this vault's key and decrypts every entry in it. Returns
     /// their number; anything that is not a whole copy of this vault is an error.
     pub fn check_copy(&self, copy: &Path) -> Result<usize, CryptoError> {
-        let vmk = self.masked_root.with_unmasked(|k| Zeroizing::new(*k))?;
-        read_whole_copy(copy, &vmk)
+        let root = self.masked_root.with_unmasked(|k| Zeroizing::new(*k))?;
+        read_whole_copy(copy, &root, self.slot)
     }
 
     /// True while the last recovery code set written has not been confirmed by the user.
@@ -1352,14 +1472,19 @@ impl UnlockedVault {
             auth: auth_parts.as_ref().map(|(p, k, h)| (p, *k, *h)),
             recovery: recovery_parts.as_ref().map(|p| &*p.r),
         };
-        if let Err(error) =
-            self.commit_changes_verified(writes, Some(&|p: &Path| verify_file(p, &expect)))
-        {
+        let still_old = version_to_write() == POSITION_FROM_PASSWORD;
+        let every_block = self.old_positions && auth_parts.is_some() && !still_old;
+        if let Err(error) = self.commit_changes_verified(
+            writes,
+            Some(&|p: &Path| verify_file(p, &expect)),
+            every_block,
+        ) {
             self.index = previous_index;
             return Err(error);
         }
         if let Some((parts, _, _)) = &auth_parts {
             self.opened_by = OpenedBy::Password;
+            self.old_positions = still_old;
             self.update_window_started = parts.window_started;
         }
         Ok(recovery_parts.map(|p| p.kit))
@@ -1445,7 +1570,7 @@ pub fn migrate_v1_to_v2(
         tmp.sync_all()?;
         drop(tmp);
 
-        let mut vault = open_with_vmk(&tmp_path, &hidden.vmk)?;
+        let mut vault = open_with_root(&tmp_path, &hidden.vmk, SlotKind::Hidden)?;
         vault.batch_upsert_entries(entries)?;
         drop(vault);
 
@@ -1457,7 +1582,7 @@ pub fn migrate_v1_to_v2(
                 recovery: Some(&hidden.recovery.r),
             },
         )?;
-        let reopened = open_with_vmk(&tmp_path, &hidden.vmk)?;
+        let reopened = open_with_root(&tmp_path, &hidden.vmk, SlotKind::Hidden)?;
         if reopened.entries().len() != entry_count {
             return Err(CryptoError::InvalidFormat(
                 "verification of the migrated container failed: entry count".into(),
@@ -1475,19 +1600,19 @@ pub fn migrate_v1_to_v2(
     Ok(hidden.recovery.kit)
 }
 
-/// Decrypts every entry of the vault file at `path`; the number of entries.
-fn read_whole_copy(path: &Path, vmk: &[u8; 64]) -> Result<usize, CryptoError> {
+/// Decrypts every entry of this slot of the vault file at `path`; the number of entries.
+fn read_whole_copy(path: &Path, root: &[u8; 64], slot: SlotKind) -> Result<usize, CryptoError> {
     let unreadable = |_| {
         CryptoError::InvalidFormat("the copy is not a readable copy of this vault".into())
     };
-    let vault = open_with_vmk(path, vmk).map_err(unreadable)?;
+    let vault = open_with_root(path, root, slot).map_err(unreadable)?;
     for meta in vault.entries() {
         vault.read_entry(&meta.id).map_err(unreadable)?;
     }
     Ok(vault.entries().len())
 }
 
-fn open_with_vmk(path: &Path, vmk: &[u8; 64]) -> Result<UnlockedVault, CryptoError> {
+fn open_with_root(path: &Path, root: &[u8; 64], slot: SlotKind) -> Result<UnlockedVault, CryptoError> {
     let lock = lock_vault(path)?;
     let mut file = File::open(path)?;
     let total = container_geometry(&file)?;
@@ -1495,7 +1620,8 @@ fn open_with_vmk(path: &Path, vmk: &[u8; 64]) -> Result<UnlockedVault, CryptoErr
         path,
         &mut file,
         total,
-        Zeroizing::new(*vmk),
+        slot,
+        Zeroizing::new(*root),
         OpenedBy::Password,
         lock,
     )

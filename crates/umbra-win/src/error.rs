@@ -23,6 +23,6 @@ pub enum WinError {
     #[error("{}", tf!("importatorul s-a oprit cu codul {code:#x}: {message}", code = .code, message = .message))]
     SandboxFailed { code: u32, message: String },
 
-    #[error("I/O error: {0}")]
+    #[error("{0}")]
     Io(#[from] std::io::Error),
 }

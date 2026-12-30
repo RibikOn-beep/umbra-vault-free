@@ -50,16 +50,22 @@ fn answer(entries: Vec<ImportedRecord>, mut warnings: Vec<String>, left: Vec<Str
     ImportResponse { entries, warnings, left_behind: false }
 }
 
-/// The answer for a KeePass file: its attached files do not come, and the person is told.
-fn keepass_answer(entries: Vec<ImportedRecord>, left: Vec<String>, files: usize) -> ImportResponse {
+/// The answer for a KeePass file: its attached files and the earlier versions of its elements
+/// do not come, and the person is told.
+fn keepass_answer(entries: Vec<ImportedRecord>, left: Vec<String>, files: usize, with_history: usize) -> ImportResponse {
     let mut warnings = Vec::new();
+    if with_history > 0 {
+        warnings.push(tf!(
+            "la {with_history} elemente, fișierul KeePass are și istoricul parolelor vechi, pe care Umbra nu îl aduce."
+        ));
+    }
     if files > 0 {
         warnings.push(tf!(
             "fișierul KeePass are și fișiere atașate ({files}), pe care Umbra nu le aduce. Păstrează-l până le scoți din KeePass."
         ));
     }
     let mut answer = answer(entries, warnings, left);
-    answer.left_behind = files > 0;
+    answer.left_behind = files > 0 || with_history > 0;
     answer
 }
 
@@ -90,7 +96,19 @@ pub fn import_kdbx(
         .map_err(|e| tf!("fișierul KeePass nu a putut fi deschis: {e}"))?;
     let (mut entries, mut left) = (Vec::new(), Vec::new());
     collect_group(&db.root, "", 1, &mut entries, &mut left)?;
-    Ok(keepass_answer(entries, left, attached_files(&db)))
+    Ok(keepass_answer(entries, left, attached_files(&db), with_history(&db.root)))
+}
+
+/// How many elements have earlier versions.
+fn with_history(group: &Group) -> usize {
+    let here = group.entries.iter().filter(|e| e.history.as_ref().is_some_and(|h| !h.get_entries().is_empty()));
+    here.count() + group.groups.iter().map(with_history).sum::<usize>()
+}
+
+/// The tags of an element come as one of its fields.
+fn tags_field(tags: &str) -> Option<ImportedField> {
+    let tags: Vec<&str> = tags.split([';', ',']).map(str::trim).filter(|t| !t.is_empty()).collect();
+    (!tags.is_empty()).then(|| ImportedField { name: t!("Etichete").into(), value: tags.join(", "), secret: false })
 }
 
 /// Newer files keep them in the header, older ones among the general data.
@@ -122,9 +140,10 @@ fn collect_group(
         let mut notes = entry.get("Notes").unwrap_or("").to_string();
         let totp = code_of(|name| entry.get(name).map(str::to_owned), &title, &mut notes, left);
 
-        let fields = own_fields(
+        let mut fields = own_fields(
             entry.fields.iter().filter_map(|(name, value)| Some((name.as_str(), entry.get(name)?, matches!(value, Value::Protected(_))))),
         );
+        fields.extend(tags_field(&entry.tags.join(";")));
 
         out.push(ImportedRecord {
             title,
@@ -155,24 +174,55 @@ pub fn import_keepass_xml(data: &[u8]) -> Result<ImportResponse, String> {
     let mut in_string = false;
     let mut in_key = false;
     let mut in_value = false;
+    let mut in_tags = false;
+    let mut cur_tags = String::new();
+    let mut with_history = 0usize;
     let mut cur_key = String::new();
     let mut cur_val = String::new();
     let mut cur_secret = false;
     let mut cur_fields: HashMap<String, (String, bool)> = HashMap::new();
+
+    /// Text goes where the element it is in says.
+    macro_rules! add {
+        ($text:expr) => {{
+            let text: &str = $text;
+            if in_group_name {
+                if let Some(last) = group_stack.last_mut() {
+                    last.push_str(text);
+                }
+            } else if in_key {
+                cur_key.push_str(text);
+            } else if in_value {
+                cur_val.push_str(text);
+            } else if in_tags {
+                cur_tags.push_str(text);
+            }
+        }};
+    }
 
     loop {
         match reader.read_event() {
             Ok(Event::Start(e)) => match e.name().as_ref() {
                 b"Group" if group_stack.len() == MAX_DEPTH => return Err(too_deep()),
                 b"Group" => group_stack.push("Group".into()),
-                b"Name" if !in_entry => in_group_name = true,
+                b"Name" if !in_entry && !group_stack.is_empty() => {
+                    in_group_name = true;
+                    if let Some(last) = group_stack.last_mut() {
+                        last.clear();
+                    }
+                }
                 b"Entry" => {
                     in_entry = true;
                     cur_fields.clear();
+                    cur_tags.clear();
                 }
+                b"Tags" if in_entry => in_tags = true,
                 // The earlier versions of the element, whole elements themselves.
                 b"History" if in_entry => {
-                    reader.read_to_end(e.name()).map_err(|e| format!("XML: {e}"))?;
+                    let inside = reader.read_text(e.name()).map_err(|e| format!("XML: {e}"))?;
+                    if inside.windows(6).any(|w| w == b"<Entry") {
+                        with_history += 1;
+                    }
                 }
                 b"Binary" if in_entry => files += 1,
                 b"String" if in_entry => {
@@ -184,22 +234,23 @@ pub fn import_keepass_xml(data: &[u8]) -> Result<ImportResponse, String> {
                 b"Key" if in_string => in_key = true,
                 b"Value" if in_string => {
                     in_value = true;
-                    cur_secret = e.attributes().flatten().any(|a| {
+                    cur_secret = e.attributes().with_checks(false).flatten().any(|a| {
                         matches!(a.key.as_ref(), b"ProtectInMemory" | b"Protected") && a.value.eq_ignore_ascii_case(b"true")
                     });
                 }
                 _ => {}
             },
-            Ok(Event::Text(t)) => {
-                let text = t.unescape().map_err(|e| e.to_string())?.into_owned();
-                if in_group_name {
-                    if let Some(last) = group_stack.last_mut() {
-                        *last = text;
-                    }
-                } else if in_key {
-                    cur_key.push_str(&text);
-                } else if in_value {
-                    cur_val.push_str(&text);
+            Ok(Event::Text(t)) => add!(&t.decode().map_err(|e| format!("XML: {e}"))?),
+            Ok(Event::CData(t)) => add!(&t.decode().map_err(|e| format!("XML: {e}"))?),
+            // "&amp;" and "&#38;" come apart from the text around them.
+            Ok(Event::GeneralRef(r)) => {
+                let name = r.decode().map_err(|e| format!("XML: {e}"))?;
+                match r.resolve_char_ref().map_err(|e| format!("XML: {e}"))? {
+                    Some(c) => add!(&c.to_string()),
+                    None => match quick_xml::escape::resolve_predefined_entity(&name) {
+                        Some(text) => add!(text),
+                        None => return Err(format!("XML: &{name};")),
+                    },
                 }
             }
             Ok(Event::End(e)) => match e.name().as_ref() {
@@ -209,6 +260,7 @@ pub fn import_keepass_xml(data: &[u8]) -> Result<ImportResponse, String> {
                 b"Name" => in_group_name = false,
                 b"Key" => in_key = false,
                 b"Value" => in_value = false,
+                b"Tags" => in_tags = false,
                 b"String" => {
                     if in_string && !cur_key.is_empty() {
                         cur_fields.insert(cur_key.clone(), (cur_val.clone(), cur_secret));
@@ -227,6 +279,8 @@ pub fn import_keepass_xml(data: &[u8]) -> Result<ImportResponse, String> {
                         let mut notes = field("Notes").unwrap_or_default();
                         let totp = code_of(field, &title, &mut notes, &mut left);
 
+                        let mut fields = own_fields(cur_fields.iter().map(|(name, (value, secret))| (name.as_str(), value.as_str(), *secret)));
+                        fields.extend(tags_field(&cur_tags));
                         entries.push(ImportedRecord {
                             title,
                             username: field("UserName").unwrap_or_default(),
@@ -235,7 +289,7 @@ pub fn import_keepass_xml(data: &[u8]) -> Result<ImportResponse, String> {
                             category: cat,
                             notes,
                             totp,
-                            fields: own_fields(cur_fields.iter().map(|(name, (value, secret))| (name.as_str(), value.as_str(), *secret))),
+                            fields,
                         });
                     }
                     in_entry = false;
@@ -248,7 +302,7 @@ pub fn import_keepass_xml(data: &[u8]) -> Result<ImportResponse, String> {
         }
     }
 
-    Ok(keepass_answer(entries, left, files))
+    Ok(keepass_answer(entries, left, files, with_history))
 }
 
 /// Columns that say nothing the person would miss.
@@ -308,7 +362,7 @@ pub fn import_csv(data: &[u8]) -> Result<ImportResponse, String> {
     let known = [idx_title, idx_user, idx_pass, idx_url, idx_group, idx_notes, idx_totp, idx_fields];
     // Every other column with something in it comes as a field with the column's name.
     let others: Vec<usize> = (0..headers.len())
-        .filter(|i| !known.contains(&Some(*i)) && !headers[*i].is_empty() && !IGNORED_COLUMNS.contains(&headers[*i].as_str()))
+        .filter(|i| !known.contains(&Some(*i)) && !IGNORED_COLUMNS.contains(&headers[*i].as_str()))
         .collect();
     let is_chrome_export = ["name", "url", "username", "password"]
         .iter()
@@ -323,8 +377,15 @@ pub fn import_csv(data: &[u8]) -> Result<ImportResponse, String> {
 
     let (mut entries, mut left) = (Vec::new(), Vec::new());
     let mut skipped = 0usize;
+    // Lines with more cells than the header: a comma in a password written without quotes.
+    let mut too_long = Vec::new();
+    let column = |i: usize| match written.get(i) {
+        Some(name) if !name.is_empty() => name.clone(),
+        _ => tf!("Coloana {}", i + 1),
+    };
     for record in rdr.records() {
         let rec = record.map_err(|e| format!("CSV: {e}"))?;
+        let line = rec.position().map_or(0, |p| p.line());
         let get = |i: Option<usize>| -> String {
             i.and_then(|idx| rec.get(idx))
                 .unwrap_or("")
@@ -346,10 +407,13 @@ pub fn import_csv(data: &[u8]) -> Result<ImportResponse, String> {
         // Exactly as written: a space may be part of it.
         let password = idx_pass.and_then(|i| rec.get(i)).unwrap_or("").to_string();
         let mut fields = written_fields(idx_fields.and_then(|i| rec.get(i)).unwrap_or(""));
-        for &i in &others {
+        for i in others.iter().copied().chain(headers.len()..rec.len()) {
             let value = get(Some(i));
             if !value.is_empty() {
-                fields.push(ImportedField { name: written[i].clone(), value, secret: true });
+                fields.push(ImportedField { name: column(i), value, secret: true });
+                if i >= headers.len() && too_long.last() != Some(&line) {
+                    too_long.push(line);
+                }
             }
         }
         let mut notes = get(idx_notes);
@@ -386,8 +450,17 @@ pub fn import_csv(data: &[u8]) -> Result<ImportResponse, String> {
     if skipped > 0 {
         warnings.push(tf!("{skipped} rânduri fără utilizator, parolă sau note au fost sărite."));
     }
+    if !too_long.is_empty() {
+        const NAMED: usize = 20;
+        let more = if too_long.len() > NAMED { ", …" } else { "" };
+        let lines: Vec<String> = too_long.iter().take(NAMED).map(u64::to_string).collect();
+        warnings.push(tf!(
+            "aceste rânduri din fișier au mai multe coloane decât antetul: {}{more}. Probabil o parolă sau o notă are o virgulă și nu e scrisă între ghilimele: verifică parolele lor. Bucățile în plus sunt la „Coloana …”, în fiecare element.",
+            lines.join(", ")
+        ));
+    }
     let mut answer = answer(entries, warnings, left);
-    answer.left_behind = skipped > 0;
+    answer.left_behind = skipped > 0 || !too_long.is_empty();
     Ok(answer)
 }
 
@@ -535,6 +608,60 @@ mod tests {
         assert_eq!(attached_files(&db), 0);
         db.header_attachments.push(keepass::db::HeaderAttachment { flags: 0, content: b"act".to_vec() });
         assert_eq!(attached_files(&db), 1);
+    }
+
+    /// UV-04: nothing in the file is dropped without a word.
+    #[test]
+    fn what_does_not_fit_is_kept_or_told() {
+        let fields = |r: &ImportedRecord| r.fields.iter().map(|f| format!("{}={}", f.name, f.value)).collect::<Vec<_>>();
+        let csv = import_csv(b"name,url,username,password,\na,https://a.ro,ana,p,ceva\nb,https://b.ro,ana,p,\n").unwrap();
+        assert_eq!(fields(&csv.entries[0]), ["Coloana 5=ceva"]);
+        assert!(!csv.left_behind && csv.warnings.is_empty() && fields(&csv.entries[1]).is_empty());
+
+        let csv = import_csv(b"name,url,username,password\na,https://a.ro,ana,p\nb,https://b.ro,ana,par,ola\nc,https://c.ro,ana,p,,\n").unwrap();
+        assert!(csv.left_behind && csv.warnings.len() == 1, "{:?}", csv.warnings);
+        assert!(csv.warnings[0].contains("antetul: 3."), "{:?}", csv.warnings);
+        assert_eq!(fields(&csv.entries[1]), ["Coloana 5=ola"]);
+
+        let entry = |inside: &str| {
+            let xml = format!("<KeePassFile><Root><Group><Name>A &amp; B</Name><Entry>{inside}</Entry></Group></Root></KeePassFile>");
+            import_keepass_xml(xml.as_bytes()).unwrap()
+        };
+        let password = |value: &str| format!("<String><Key>Password</Key><Value>{value}</Value></String>");
+        for (written, read) in [("<![CDATA[a<b&c]]>", "a<b&c"), ("a&lt;b&#38;&#x63;", "a<b&c"), ("x<![CDATA[ y]]>&quot;", "x y\"")] {
+            let got = entry(&password(written));
+            assert_eq!(got.entries[0].password, read);
+            assert_eq!(got.entries[0].category, "A & B");
+            assert!(!got.left_behind);
+        }
+        let got = entry(&format!("{}<Tags>acasa;banca</Tags><History><Entry>{}</Entry></History>", password("p"), password("vechi")));
+        assert_eq!(fields(&got.entries[0]), ["Etichete=acasa, banca"]);
+        assert!(got.left_behind && got.warnings.len() == 1, "{:?}", got.warnings);
+        assert!(!entry(&format!("{}<Tags/><History/>", password("p"))).left_behind);
+
+        let mut group = Group::new("g");
+        let mut kept = keepass::db::Entry::new();
+        kept.tags = vec!["acasa".into()];
+        kept.history = Some(Default::default());
+        group.entries.push(kept);
+        assert_eq!(with_history(&group), 0);
+        let mut out = Vec::new();
+        collect_group(&group, "", 1, &mut out, &mut Vec::new()).unwrap();
+        assert_eq!(fields(&out[0]), ["Etichete=acasa"]);
+        let mut history = keepass::db::History::default();
+        history.add_entry(keepass::db::Entry::new());
+        group.entries[0].history = Some(history);
+        assert_eq!(with_history(&group), 1);
+    }
+
+    /// UV-11: an element with very many attributes does not hold the importer.
+    #[test]
+    fn many_attributes_are_read_quickly() {
+        let attributes: String = (0..40_000).map(|i| format!(" a{i}=\"x\"")).collect();
+        let xml = format!("<KeePassFile><Root><Group><Name>g</Name><Entry><String><Key>Password</Key><Value{attributes}>p</Value></String></Entry></Group></Root></KeePassFile>");
+        let start = std::time::Instant::now();
+        assert_eq!(import_keepass_xml(xml.as_bytes()).unwrap().entries[0].password, "p");
+        assert!(start.elapsed().as_secs_f32() < 2.0, "{:?}", start.elapsed());
     }
 
     /// A space at the end of a password is part of it.

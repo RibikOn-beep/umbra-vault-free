@@ -17,26 +17,34 @@ struct English {
 
 fn catalogue() -> &'static BTreeMap<String, English> {
     static ALL: OnceLock<BTreeMap<String, English>> = OnceLock::new();
-    ALL.get_or_init(|| {
-        let mut out = BTreeMap::new();
-        let mut waiting: Option<(String, bool)> = None;
-        for line in include_str!("../../umbra-lang/en.txt").lines() {
-            let line = line.trim_end_matches('\r');
-            if let Some(text) = line.strip_prefix("=* ") {
-                waiting = Some((plain(text), true));
-            } else if let Some(text) = line.strip_prefix("= ") {
-                waiting = Some((plain(text), false));
-            } else if let Some(text) = line.strip_prefix("> ") {
-                let (ro, name) = waiting.take().unwrap_or_else(|| panic!("en.txt: no Romanian text before {line:?}"));
-                if out.insert(ro.clone(), English { text: plain(text), name }).is_some() {
-                    panic!("en.txt: {ro:?} is there twice");
-                }
-            } else if !line.is_empty() && !line.starts_with('#') {
-                panic!("en.txt: {line:?}");
+    ALL.get_or_init(|| read(include_str!("../../umbra-lang/en.txt")).unwrap_or_else(|e| panic!("en.txt: {e}")))
+}
+
+/// The pairs of the file. A text without its pair stops the build, also when no program text
+/// uses it.
+fn read(text: &str) -> Result<BTreeMap<String, English>, String> {
+    let mut out = BTreeMap::new();
+    let mut waiting: Option<(String, bool)> = None;
+    for line in text.lines() {
+        let line = line.trim_end_matches('\r');
+        let romanian = line.strip_prefix("=* ").map(|t| (t, true)).or_else(|| line.strip_prefix("= ").map(|t| (t, false)));
+        if let Some((text, name)) = romanian {
+            if let Some((before, _)) = waiting.replace((plain(text), name)) {
+                return Err(format!("no English for {before:?}"));
             }
+        } else if let Some(text) = line.strip_prefix("> ") {
+            let (ro, name) = waiting.take().ok_or_else(|| format!("no Romanian text before {line:?}"))?;
+            if out.insert(ro.clone(), English { text: plain(text), name }).is_some() {
+                return Err(format!("{ro:?} is there twice"));
+            }
+        } else if !line.is_empty() && !line.starts_with('#') {
+            return Err(format!("{line:?}"));
         }
-        out
-    })
+    }
+    match waiting {
+        Some((last, _)) => Err(format!("no English for {last:?}")),
+        None => Ok(out),
+    }
 }
 
 fn plain(text: &str) -> String {
@@ -192,4 +200,21 @@ pub fn names(_: TokenStream) -> TokenStream {
         pairs.extend([TokenTree::from(Group::new(Delimiter::Parenthesis, pair)), comma()]);
     }
     [TokenTree::from(Punct::new('&', Spacing::Alone)), Group::new(Delimiter::Bracket, pairs).into()].into_iter().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read;
+
+    #[test]
+    fn a_text_without_its_pair_is_refused() {
+        let trouble = |text: &str| read(text).err().unwrap();
+        assert_eq!(trouble("= Prima\n= A doua\n> Second\n"), "no English for \"Prima\"");
+        assert_eq!(trouble("= Prima\n> First\n\n= A doua\n"), "no English for \"A doua\"");
+        assert!(trouble("> First\n").starts_with("no Romanian"));
+        assert!(trouble("= Prima\n> First\n= Prima\n> First\n").ends_with("twice"));
+        let good = read("# note\r\n= Prima\r\n> First\r\n\r\n=* A doua\r\n> Second\r\n").unwrap();
+        assert_eq!(good.len(), 2);
+        assert!(good["A doua"].name && good["Prima"].text == "First");
+    }
 }

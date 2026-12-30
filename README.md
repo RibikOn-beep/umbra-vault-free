@@ -29,7 +29,7 @@ A password manager for Windows. All your accounts and secret notes are kept safe
 
 The installer is not digitally signed. For this reason, Windows may show a warning when you open it.
 
-Umbra can be installed in the folder you choose, without administrator rights. Your vault and data are kept in the `Date` folder, created automatically next to the application. Before you move or delete Umbra, make sure you have saved a copy of this folder, so that you do not lose your data.
+Umbra can be installed in the folder you choose, without administrator rights. Your vault and data are kept in the `Date` folder, created automatically next to the application. If you installed Umbra from the Microsoft Store, they are in `Documents\Umbra Vault`. The exact place is shown in the application, in Settings. Before you move or delete Umbra, make sure you have saved a copy of this folder, so that you do not lose your data.
 
 ## How Umbra protects your data
 
@@ -64,7 +64,7 @@ The resulting programs are `umbra.exe` and `umbra-importer.exe`, in `target\x86_
 
 ## Umbra Vault Pro
 
-Umbra Vault Pro is a separate version, built from its own source code, with additional features: 2FA codes, browser extensions, attached files and more kinds of items. Pro can open the same vault used by the Free version. The full list of features is available in Umbra, in the Info section.
+Umbra Vault Pro is a separate version, built from its own source code, with additional features: 2FA codes, browser extensions, attached files and more kinds of items. Pro can open the same vault used by the Free version, if both are version 1.1.0 or newer. The full list of features is available in Umbra, in the Info section.
 
 ## License
 
