@@ -3,7 +3,7 @@
 //! folder can be carried anywhere whole.
 //!
 //! When "Date" is elsewhere, a small file says where: beside `umbra.exe`, or in the user's
-//! AppData when the program's folder cannot be written (then "Date" is Documents\Umbra Free).
+//! AppData when the program's folder cannot be written (then "Date" is Documents\Umbra Vault).
 
 use std::fs;
 use std::io;
@@ -42,7 +42,13 @@ fn standard(exe: &Path) -> (PathBuf, PathBuf) {
         return (exe.join(DATA_FOLDER), exe.join(POINTER));
     }
     let documents = std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join("Documents")).unwrap_or_default();
-    (documents.join("Umbra Free"), app_data().unwrap_or_default().join(POINTER))
+    (in_documents(&documents), app_data().unwrap_or_default().join(POINTER))
+}
+
+/// The folder in Documents. Until version 1.0.1 it was called "Umbra Free": one that is there stays in use.
+fn in_documents(documents: &Path) -> PathBuf {
+    let (new, old) = (documents.join("Umbra Vault"), documents.join("Umbra Free"));
+    if !new.exists() && old.join(SETTINGS).exists() { old } else { new }
 }
 
 /// The folder with the user's data. It may not exist yet.
@@ -315,6 +321,20 @@ fn same(a: &Path, b: &Path) -> io::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn data_kept_under_the_old_folder_name_is_still_found() {
+        let docs = std::env::temp_dir().join(format!("umbra-documente-{}", std::process::id()));
+        let (new, old) = (docs.join("Umbra Vault"), docs.join("Umbra Free"));
+        assert_eq!(in_documents(&docs), new);
+        fs::create_dir_all(&old).unwrap();
+        assert_eq!(in_documents(&docs), new);
+        fs::write(old.join(SETTINGS), "{}").unwrap();
+        assert_eq!(in_documents(&docs), old);
+        fs::create_dir_all(&new).unwrap();
+        assert_eq!(in_documents(&docs), new);
+        let _ = fs::remove_dir_all(&docs);
+    }
 
     fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("umbra_places_{name}_{}", std::process::id()));
