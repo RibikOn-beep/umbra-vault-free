@@ -1296,14 +1296,26 @@ fn slot_a_is_where_the_salt_says() {
         let near = |key: &[u8]| (0..4).any(|k| position(context, key, k, range) == slot_a);
         (near(&salt), near(&p[..]))
     };
-    in_the_old_format(|| {
+    // The other key can point there by chance (4 tries among 342 blocks), but not for five vaults.
+    let (mut old, mut moved, mut new) = (0, 0, 0);
+    for _ in 0..5 {
+        in_the_old_format(|| {
+            create(&path, GUESSED, Some(&tpm));
+            let (by_salt, by_password) = found("umbra-vault-v2-position-auth-slot");
+            assert!(by_password);
+            old += u32::from(by_salt);
+        });
+        let (by_salt, by_password) = found("umbra-vault-v3-position-auth-slot");
+        assert!(by_salt);
+        moved += u32::from(by_password);
+        fs::remove_file(&path).unwrap();
         create(&path, GUESSED, Some(&tpm));
-        assert_eq!(found("umbra-vault-v2-position-auth-slot"), (false, true));
-    });
-    assert_eq!(found("umbra-vault-v3-position-auth-slot"), (true, false));
-    fs::remove_file(&path).unwrap();
-    create(&path, GUESSED, Some(&tpm));
-    assert_eq!(found("umbra-vault-v3-position-auth-slot"), (true, false));
+        let (by_salt, by_password) = found("umbra-vault-v3-position-auth-slot");
+        assert!(by_salt);
+        new += u32::from(by_password);
+        fs::remove_file(&path).unwrap();
+    }
+    assert!(old < 5 && moved < 5 && new < 5, "{old} {moved} {new}");
     fs::remove_dir_all(dir).unwrap();
 }
 

@@ -45,6 +45,12 @@ pub(super) fn note(ui: &mut egui::Ui, text: &str) {
     ui.label(egui::RichText::new(text).size(14.5).color(SOFT));
 }
 
+/// Said when the data or the open vault is on a network drive, and before it is moved there.
+fn network_warning(ui: &mut egui::Ui) {
+    ui.label(egui::RichText::new(t!("Folderul e pe rețea: cine are acces la el poate copia sau șterge seiful. Ține o copie și în altă parte.")).color(THEME_WARN));
+    note(ui, t!("Riscurile sunt foarte mici, dar există. Dacă seiful e legat de cipul calculatorului, sunt și mai mici: o copie furată nu se deschide doar cu parola principală."));
+}
+
 impl UmbraGuiApp {
     /// "Datele tale": where the folder "Date" and the open vault are, and moving the folder.
     fn data_card(&mut self, ui: &mut egui::Ui) {
@@ -76,6 +82,10 @@ impl UmbraGuiApp {
                     ui.label(egui::RichText::new(t!("Seiful e în afara folderului „Date”: se copiază separat.")).color(THEME_WARN));
                 }
             }
+            if self.data_ask.is_none() && (umbra_win::is_on_network(&data) || self.vault.is_some() && umbra_win::is_on_network(&vault)) {
+                ui.add_space(4.0);
+                network_warning(ui);
+            }
             ui.add_space(6.0);
             match self.data_ask.clone() {
                 _ if self.data_moving.is_some() => {
@@ -98,6 +108,10 @@ impl UmbraGuiApp {
                         places::Plan::Use(dir) => tf!("În „{}” e deja un folder „Date”: Umbra îl folosește pe acela, iar cel de acum rămâne unde e. Seiful se blochează.", dir.display()),
                     };
                     ui.label(egui::RichText::new(text).color(THEME_WARN));
+                    let (places::Plan::Move(place) | places::Plan::Use(place)) = &plan;
+                    if umbra_win::is_on_network(place) {
+                        network_warning(ui);
+                    }
                     ui.horizontal(|ui| {
                         if ui.button("Da").clicked() {
                             go = Some(plan);
@@ -960,6 +974,36 @@ impl UmbraGuiApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The warning is shown before "Date" is moved to the network and while the open vault is
+    /// there, and never for places on this computer.
+    #[test]
+    fn a_folder_on_the_network_is_warned_about() {
+        let (mut app, dir) = crate::gui::tests::app_with_entry();
+        let warned = |app: &mut UmbraGuiApp| {
+            let ctx = egui::Context::default();
+            let out = ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| app.data_card(ui));
+            });
+            let shown = |needle: &str| {
+                out.shapes.iter().filter(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text().contains(needle))).count()
+            };
+            assert_eq!(shown("Folderul e pe rețea"), shown("legat de cipul calculatorului"));
+            shown("Folderul e pe rețea")
+        };
+        assert_eq!(warned(&mut app), 0);
+        app.data_ask = Some(places::Plan::Move(dir.join("alt loc")));
+        assert_eq!(warned(&mut app), 0);
+        app.data_ask = Some(places::Plan::Move(PathBuf::from(r"\\server\acte\Date Umbra")));
+        assert_eq!(warned(&mut app), 1);
+        app.data_ask = Some(places::Plan::Use(PathBuf::from(r"\\server\acte\Date")));
+        assert_eq!(warned(&mut app), 1);
+        app.data_ask = None;
+        app.vault_path_str = r"\\server\acte\Date\vault.dat".into();
+        assert_eq!(warned(&mut app), 1);
+        drop(app);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn durations_in_words() {

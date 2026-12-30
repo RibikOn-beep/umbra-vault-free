@@ -918,6 +918,10 @@
 > Open vault:
 = Seiful e în afara folderului „Date”: se copiază separat.
 > The vault is outside the “Date” folder: copy it separately.
+= Folderul e pe rețea: cine are acces la el poate copia sau șterge seiful. Ține o copie și în altă parte.
+> The folder is on the network: anyone with access to it can copy or delete the vault. Keep a copy somewhere else too.
+= Riscurile sunt foarte mici, dar există. Dacă seiful e legat de cipul calculatorului, sunt și mai mici: o copie furată nu se deschide doar cu parola principală.
+> The risks are very small, but they exist. If the vault is tied to the computer's chip, they are even smaller: a stolen copy does not open with the main password alone.
 = Se mută datele. Așteaptă până apare mesajul că s-au mutat.
 > Moving the data. Wait for the message that it was moved.
 = Alege alt loc pentru Date
