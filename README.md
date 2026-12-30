@@ -64,7 +64,7 @@ The resulting programs are `umbra.exe` and `umbra-importer.exe`, in `target\x86_
 
 ## Umbra Vault Pro
 
-Umbra Vault Pro is a separate version, built from its own source code, with additional features: 2FA codes, browser extensions, attached files and more kinds of items. Pro can open the same vault used by the Free version, if both are version 1.1.0 or newer. The full list of features is available in Umbra, in the Info section.
+Umbra Vault Pro is a separate version, built from its own source code, with additional features: 2FA codes, browser extensions, attached files and more kinds of items. Pro can open the same vault used by Umbra Vault, if both are version 1.1.0 or newer. The full list of features is available in Umbra, in the Info section.
 
 ## License
 

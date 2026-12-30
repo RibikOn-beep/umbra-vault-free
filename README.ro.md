@@ -64,7 +64,7 @@ Fișierele executabile rezultate sunt `umbra.exe` și `umbra-importer.exe`, gene
 
 ## Umbra Vault Pro
 
-Umbra Vault Pro este o versiune separată, dezvoltată pe baza propriului cod sursă, care oferă funcționalități suplimentare: coduri 2FA, extensii pentru browser, fișiere atașate și mai multe tipuri de elemente. Pro poate deschide același seif folosit de versiunea Free, dacă ambele au versiunea 1.1.0 sau mai nouă. Lista completă a funcționalităților este disponibilă în Umbra, în secțiunea Info.
+Umbra Vault Pro este o versiune separată, dezvoltată pe baza propriului cod sursă, care oferă funcționalități suplimentare: coduri 2FA, extensii pentru browser, fișiere atașate și mai multe tipuri de elemente. Pro poate deschide același seif folosit de Umbra Vault, dacă ambele au versiunea 1.1.0 sau mai nouă. Lista completă a funcționalităților este disponibilă în Umbra, în secțiunea Info.
 
 ## Licență
 
