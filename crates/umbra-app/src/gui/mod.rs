@@ -84,6 +84,23 @@ fn read_ui_settings() -> UiSettings {
     settings
 }
 
+/// The first screen, and what it says when the vault used until now cannot be found. "Seif nou"
+/// without a word would look as if the vault was lost.
+fn first_screen(vault: &std::path::Path, recent: &[String], missing: Option<&std::path::Path>) -> (AuthMode, Option<String>) {
+    if umbra_crypto::vault_present(vault) {
+        return (AuthMode::Unlock, None);
+    }
+    if let Some(dir) = missing {
+        let why = tf!("Folderul cu datele tale nu poate fi găsit acum: „{}”. Dacă e pe rețea sau pe un disc scos, conectează-l și pornește din nou Umbra.", dir.display());
+        return (AuthMode::Unlock, Some(why));
+    }
+    if recent.iter().any(|path| std::path::Path::new(path) == vault) {
+        let why = tf!("Seiful nu poate fi găsit acum: „{}”. Dacă e pe rețea sau pe un disc scos, conectează-l și încearcă din nou.", vault.display());
+        return (AuthMode::Unlock, Some(why));
+    }
+    (AuthMode::Create, None)
+}
+
 /// The language of the texts, before anything is shown.
 pub fn choose_language() {
     umbra_lang::choose(read_ui_settings().language.as_deref());
@@ -190,6 +207,8 @@ pub struct UmbraGuiApp {
     coffee: coffee::Coffee,
     /// The settings could not be written: said on the next frame, over what the click itself said.
     settings_trouble: Option<String>,
+    /// "Date" was missing at the start, so its settings were not read: they are not written over.
+    settings_unread: bool,
     /// The version of the open vault noted last (`versions`).
     version_noted: Option<u64>,
     /// What the copies written outside the window report.
@@ -780,16 +799,15 @@ impl UmbraGuiApp {
             .vault_path
             .filter(|path| !path.trim().is_empty())
             .unwrap_or_else(|| places::default_vault_path().to_string_lossy().into_owned());
+        let missing = places::missing_data();
+        let recent = settings.recent_vaults.as_deref().unwrap_or_default();
+        let (auth_mode, auth_error) = first_screen(std::path::Path::new(&default_path), recent, missing.as_deref());
         let tpm_available = umbra_win::is_tpm_available();
         let tpm2_available = umbra_win::is_tpm2_available();
         Self {
             hwnd_isize: None,
             anti_capture: true,
-            auth_mode: if umbra_crypto::vault_present(std::path::Path::new(&default_path)) {
-                AuthMode::Unlock
-            } else {
-                AuthMode::Create
-            },
+            auth_mode,
             vault_path_str: default_path,
             keyfile_path_str: settings.keyfile_path.unwrap_or_default(),
             password_input: SecretText::default(),
@@ -801,7 +819,7 @@ impl UmbraGuiApp {
             secure_entry: settings.secure_entry.unwrap_or(true),
             secure_entry_failed: None,
             want_decoy: false,
-            auth_error: None,
+            auth_error,
             suggest_recovery: false,
             recover_code_1: String::new(),
             recover_code_2: String::new(),
@@ -828,6 +846,7 @@ impl UmbraGuiApp {
                 .unwrap_or(vault_backup::KEEP)
                 .clamp(*vault_backup::KEEP_RANGE.start(), *vault_backup::KEEP_RANGE.end()),
             settings_trouble: None,
+            settings_unread: missing.is_some(),
             version_noted: None,
             copies_link: std::sync::mpsc::channel(),
             wake: None,
@@ -1250,6 +1269,10 @@ impl UmbraGuiApp {
         };
         if let Ok(json) = serde_json::to_vec_pretty(&settings) {
             let path = places::settings_path();
+            if self.settings_unread && path.exists() {
+                return;
+            }
+            self.settings_unread = false;
             let made = path.parent().map_or(Ok(()), std::fs::create_dir_all);
             if let Err(e) = made.and_then(|()| umbra_crypto::files::replace_file(&path, &json)) {
                 self.settings_trouble = Some(tf!("Setările nu au putut fi salvate ({e}): la următoarea pornire vor fi cele dinainte."));
@@ -4319,6 +4342,24 @@ pub(super) mod tests {
             }
             _ => None,
         })
+    }
+
+    /// A vault that was used and is not there now is said to be missing; only who never had one
+    /// is met by "Seif nou".
+    #[test]
+    fn a_missing_vault_is_not_met_by_a_new_one() {
+        let (app, dir) = app_with_entry();
+        let (here, gone) = (dir.join("vault.dat"), dir.join("nas").join("umbra_store.dat"));
+        let recent = [gone.to_string_lossy().into_owned()];
+        assert_eq!(first_screen(&here, &recent, None), (AuthMode::Unlock, None));
+        assert_eq!(first_screen(&gone, &[], None), (AuthMode::Create, None));
+        for (recent, missing) in [(&recent[..], None), (&[], gone.parent())] {
+            let (mode, why) = first_screen(&gone, recent, missing);
+            assert_eq!(mode, AuthMode::Unlock);
+            assert!(why.unwrap().contains(&*missing.unwrap_or(&gone).to_string_lossy()));
+        }
+        drop(app);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// "Salvează" is in sight in the smallest window, and

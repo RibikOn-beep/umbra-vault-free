@@ -63,6 +63,16 @@ pub fn data_dir() -> PathBuf {
         .clone()
 }
 
+/// The folder "Date" was moved to, when it cannot be found now: the network or its drive is gone.
+pub fn missing_data() -> Option<PathBuf> {
+    let exe = exe_dir();
+    missing_in(&standard(&exe).1, &exe)
+}
+
+fn missing_in(pointer: &Path, exe: &Path) -> Option<PathBuf> {
+    read_pointer(pointer, exe).filter(|dir| !dir.is_dir())
+}
+
 fn read_pointer(pointer: &Path, exe: &Path) -> Option<PathBuf> {
     let text = fs::read_to_string(pointer).ok()?;
     let text = text.trim();
@@ -360,6 +370,19 @@ mod tests {
         assert_eq!(stored_in(a, "C:\\Desktop\\12"), "C:\\Desktop\\12");
         assert_eq!(read_in(a, "C:\\Desktop\\12"), "C:\\Desktop\\12");
         assert_eq!(read_in(a, ""), "");
+    }
+
+    #[test]
+    fn a_moved_date_that_is_gone_is_told_from_a_first_start() {
+        let dir = temp("gone");
+        let pointer = dir.join(POINTER);
+        assert_eq!(missing_in(&pointer, &dir), None);
+        let moved = dir.join("nas");
+        fs::write(&pointer, pointer_text(&moved, &dir)).unwrap();
+        assert_eq!(missing_in(&pointer, &dir), Some(moved.clone()));
+        fs::create_dir(&moved).unwrap();
+        assert_eq!(missing_in(&pointer, &dir), None);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
