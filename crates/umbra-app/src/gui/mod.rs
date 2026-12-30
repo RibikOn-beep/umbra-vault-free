@@ -1702,6 +1702,7 @@ impl UmbraGuiApp {
 
     fn try_unlock(&mut self) {
         self.auth_error = None;
+        self.vault_path_str = places::from_stored(&self.vault_path_str);
         self.remember_settings();
         let path = PathBuf::from(self.vault_path_str.trim());
         let key = self.find_key(&path);
@@ -1875,6 +1876,7 @@ impl UmbraGuiApp {
 
     fn try_create(&mut self) {
         self.auth_error = None;
+        self.vault_path_str = places::from_stored(&self.vault_path_str);
         if self.password_input.is_empty() {
             self.auth_error = Some(t!("Parola principală nu poate fi goală.").into());
             return;
@@ -2045,6 +2047,7 @@ impl UmbraGuiApp {
 
     fn try_recover_v2(&mut self) {
         self.auth_error = None;
+        self.vault_path_str = places::from_stored(&self.vault_path_str);
         self.remember_settings();
         let path = PathBuf::from(self.vault_path_str.trim());
         let res = vault_v2::open_by_recovery(
@@ -2109,6 +2112,7 @@ impl UmbraGuiApp {
 
     fn try_recover(&mut self) {
         self.auth_error = None;
+        self.vault_path_str = places::from_stored(&self.vault_path_str);
         let path = PathBuf::from(self.vault_path_str.trim());
         let codes = vec![
             self.recover_code_1.trim().to_string(),
@@ -4231,6 +4235,26 @@ pub(super) mod tests {
         app.decoy_password_input.set("o parola");
         app.try_create();
         assert_eq!(app.auth_error.as_deref(), Some("Parola alternativă trebuie să fie diferită de parola principală."));
+    }
+
+    /// A path typed without a folder means one in "Date", where the settings look for it at the
+    /// next start; it used to mean the folder Umbra was started from.
+    #[test]
+    fn a_short_path_is_the_same_vault_at_the_next_start() {
+        let wanted = places::data_dir().join("fara-dosar.dat").to_string_lossy().into_owned();
+        let steps: [fn(&mut UmbraGuiApp); 4] = [
+            UmbraGuiApp::try_unlock,
+            UmbraGuiApp::try_create,
+            UmbraGuiApp::try_recover,
+            UmbraGuiApp::try_recover_v2,
+        ];
+        for step in steps {
+            let mut app = UmbraGuiApp::new();
+            app.vault_path_str = " fara-dosar.dat ".into();
+            step(&mut app);
+            assert!(app.auth_error.is_some());
+            assert_eq!(app.vault_path_str, wanted);
+        }
     }
 
     /// The codes opened the vault: "the vault was locked" is no longer true, so it goes. An
