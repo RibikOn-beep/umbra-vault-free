@@ -1700,7 +1700,57 @@
 > Buy me a coffee
 = Nu acum
 > Not now
-= Butonul deschide PayPal în browser.
-> The button opens PayPal in the browser.
+= Cafeaua se oferă prin PayPal, în browser. „Treci la Pro” arată ce are în plus Umbra Vault Pro.
+> The coffee goes through PayPal, in the browser. “Upgrade to Pro” shows what Umbra Vault Pro adds.
+= Treci la Pro
+> Upgrade to Pro
 = Pagina PayPal nu s-a deschis: {e}
 > The PayPal page did not open: {e}
+= Pro deschide același seif, cu aceeași parolă. Se cumpără din Microsoft Store.
+> Pro opens the same vault, with the same password. It is sold in Microsoft Store.
+= Vezi în Microsoft Store
+> See it in Microsoft Store
+= Pagina din Microsoft Store nu s-a deschis: {e}
+> The Microsoft Store page did not open: {e}
+= {text}: în Umbra Vault și în Pro
+> {text}: in Umbra Vault and in Pro
+= {text}: doar în Pro
+> {text}: only in Pro
+= Conturi și note secrete în dosare, fără limită
+> Accounts and secret notes in folders, with no limit
+= Generator de parole, fraze și nume de utilizator
+> Password, phrase and user name generator
+= Import din Chrome, Edge, Brave, Firefox și KeePass
+> Import from Chrome, Edge, Brave, Firefox and KeePass
+= Export în KeePass sau CSV
+> Export to KeePass or CSV
+= Copii de rezervă automate
+> Automatic backup copies
+= Trei coduri de recuperare
+> Three recovery codes
+= Legarea seifului de cipul TPM 2.0
+> Binding the vault to the TPM 2.0 chip
+= Parola principală scrisă pe un ecran separat
+> Master password typed on a separate screen
+= Blocare automată
+> Automatic locking
+= Coduri 2FA lângă cont
+> 2FA codes next to the account
+= Extensie pentru Firefox, Chrome, Edge și Brave
+> Extension for Firefox, Chrome, Edge and Brave
+= Carduri, acte, rețele Wi-Fi și servere
+> Cards, documents, Wi-Fi networks and servers
+= Fișiere atașate și fișiere criptate separat
+> Attached files and separately encrypted files
+= Varianta de pe stick USB
+> The version on a USB stick
+= Stick USB ca a doua cheie
+> A USB stick as a second key
+= Verificarea parolelor slabe și compromise
+> Checking for weak and compromised passwords
+= Copii de rezervă și în al doilea loc
+> Backup copies in a second place too
+= Suprascrierea fișierelor înainte de ștergere
+> Overwriting files before deleting them
+= Completarea conturilor în alte programe
+> Filling in accounts in other programs

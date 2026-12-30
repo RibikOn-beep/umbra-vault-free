@@ -57,11 +57,13 @@ impl UmbraGuiApp {
     pub(super) fn coffee_tick(&mut self, ctx: &egui::Context) {
         if self.vault.is_none() {
             self.coffee.vault_closed();
+            self.pro_open = false;
             return;
         }
         if self.ceremony.is_some() {
             return;
         }
+        self.pro_window(ctx);
         if self.coffee.look(Utc::now().timestamp()) {
             self.coffee.picture = picture(ctx);
             self.remember_settings();
@@ -71,6 +73,7 @@ impl UmbraGuiApp {
         }
         let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         let mut pay = false;
+        let mut pro = false;
         egui::Window::new("Buy me a coffee")
             .title_bar(false)
             .collapsible(false)
@@ -90,29 +93,39 @@ impl UmbraGuiApp {
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
                     pay = big_button(ui, t!("Oferă o cafea"), true).clicked();
-                    close |= big_button(ui, t!("Nu acum"), false).clicked();
+                    pro = big_button(ui, t!("Treci la Pro"), false).clicked();
+                });
+                ui.add_space(8.0);
+                ui.vertical_centered(|ui| {
+                    close |= ui.button(t!("Nu acum")).clicked();
                 });
             });
         if pay {
             self.coffee_pressed(umbra_win::open_in_browser);
-        } else if close {
+        } else if pro || close {
             self.coffee.open = false;
+            self.pro_open = pro;
         }
         if !self.coffee.open {
             self.coffee.picture = None;
         }
     }
 
-    /// The same button, always in "Setări".
+    /// The same buttons, always in "Setări".
     pub(super) fn coffee_card(&mut self, ui: &mut egui::Ui) {
         ui.add_space(8.0);
         let mut pay = false;
         card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(egui::RichText::new("Buy me a coffee").size(16.0).strong());
-            note(ui, t!("Butonul deschide PayPal în browser."));
+            note(ui, t!("Cafeaua se oferă prin PayPal, în browser. „Treci la Pro” arată ce are în plus Umbra Vault Pro."));
             ui.add_space(6.0);
-            pay = ui.button(t!("Oferă o cafea")).clicked();
+            ui.horizontal(|ui| {
+                pay = ui.button(t!("Oferă o cafea")).clicked();
+                if ui.button(t!("Treci la Pro")).clicked() {
+                    self.pro_open = true;
+                }
+            });
         });
         if pay {
             self.coffee_pressed(umbra_win::open_in_browser);

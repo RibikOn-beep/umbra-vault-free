@@ -6,6 +6,7 @@ mod guide;
 mod tools_menu;
 mod tools_views;
 mod accounts_table;
+mod pro;
 mod title_bar;
 mod security_views;
 mod secret_field;
@@ -215,6 +216,7 @@ pub struct UmbraGuiApp {
     /// How many backup copies are kept.
     copies_kept: usize,
     coffee: coffee::Coffee,
+    pro_open: bool,
     /// The settings could not be written: said on the next frame, over what the click itself said.
     settings_trouble: Option<String>,
     /// "Date" was missing at the start, so its settings were not read: they are not written over.
@@ -852,6 +854,7 @@ impl UmbraGuiApp {
             mp_confirm: SecretText::default(),
             restore_ask: None,
             coffee: coffee::Coffee::new(settings.coffee_shown_at, settings.coffee_pressed),
+            pro_open: false,
             copies_kept: settings
                 .copies_kept
                 .unwrap_or(vault_backup::KEEP)
